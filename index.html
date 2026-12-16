@@ -66,24 +66,32 @@
     .quick-row { display: flex; gap: 8px; margin: 12px 0 8px; flex-wrap: wrap; }
     .badges { font-size: 12px; color: var(--accent-light); margin-bottom: 6px; display: flex; gap: 10px; align-items: center; }
 
-    /* Pill Input Bar: [+] [Input] [Mod] [Mic] */
+    /* Pill Input Bar: [+] [Input] [Mod] [Mic] [Send] */
     .pill-bar-wrap { position: relative; }
     .pill-bar {
       display: flex; align-items: center; gap: 8px;
       background: rgba(22, 163, 74, 0.16); backdrop-filter: blur(10px);
       border: 1px solid rgba(74, 222, 128, 0.45); border-radius: 999px;
-      padding: 6px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
+      padding: 6px 10px 6px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
     }
     .icon-btn {
       background: transparent; border: none; color: var(--text-main); width: 36px; height: 36px;
       border-radius: 50%; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
     }
     .icon-btn:hover { background: rgba(74, 222, 128, 0.2); }
     .icon-btn.recording { background: rgba(239, 68, 68, 0.35); color: #fecaca; animation: pulse 1s infinite; }
     @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 
+    .send-btn {
+      background: var(--accent); border: none; color: #052e16; width: 36px; height: 36px;
+      border-radius: 50%; cursor: pointer; font-size: 16px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: 0.2s;
+    }
+    .send-btn:hover { background: var(--accent-light); transform: scale(1.05); }
+
     .pill-input {
-      flex: 1; background: transparent; border: none; outline: none; color: var(--text-main); font-size: 15px;
+      flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text-main); font-size: 15px;
     }
     .pill-input::placeholder { color: var(--text-muted); opacity: 0.7; }
     .pill-select {
@@ -143,7 +151,7 @@
     <div class="divider"></div>
     <div class="model-box">
       🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>
-      👁️ <b>Görsel:</b> llama-4-scout-17b<br/>
+      👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>
       🎙️ <b>Ses:</b> whisper-large-v3-turbo
     </div>
   </aside>
@@ -189,6 +197,7 @@
             <option value="Siber Güvenlik Uzmanı">Siber Güvenlik Uzmanı</option>
           </select>
           <button id="micBtn" class="icon-btn" title="Sesli Sor" onclick="toggleRecording()">🎙️</button>
+          <button id="sendBtn" class="send-btn" title="Gönder" onclick="sendMessage()">➤</button>
         </div>
       </div>
     </section>
@@ -290,16 +299,7 @@ for i in range(1, 4):
     }
 
     async function deleteActiveChat() {
-      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, { method: "DELETE" });
-      const data = await res.json();
-      allChats = data.chats;
-      activeChat = data.active_chat;
-      renderSidebar();
-      renderMessages();
-    }
-
-    function exportActiveChat() {
-      window.location.href = `/api/chats/${encodeURIComponent(activeChat)}/export`;
+      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, { method: "DELETE" }); const data = await res.json(); allChats = data.chats; activeChat = data.active_chat; renderSidebar(); renderMessages(); }  function exportActiveChat() { window.location.href = `/api/chats/${encodeURIComponent(activeChat)}/export`;
     }
 
     function switchTab(name, btn) {
@@ -476,7 +476,7 @@ for i in range(1, 4):
       currentQuiz.forEach((q, idx) => {
         const card = document.createElement("div");
         card.className = "quiz-card";
-        card.innerHTML = `<b>${idx + 1}. ${q.question}</b>` +
+        card.innerHTML = `<b>${idx + 1}.${q.question}</b>` +
           q.options.map(opt => `<label><input type="radio" name="q_${idx}" value="${opt}"> ${opt}</label>`).join("") +
           `<div id="q_res_${idx}" style="margin-top:8px; font-size:13px;"></div>`;
         container.appendChild(card);
@@ -495,8 +495,7 @@ for i in range(1, 4):
     function scoreQuiz() {
       let score = 0;
       currentQuiz.forEach((q, idx) => {
-        const chosen = document.querySelector(`input[name="q_${idx}"]:checked`);
-        const resEl = document.getElementById(`q_res_${idx}`);
+        const chosen = document.querySelector(`input[name="q_${idx}"]:checked`); const resEl = document.getElementById(`q_res_${idx}`);
         if (chosen && chosen.value === q.answer) {
           score++;
           resEl.textContent = "✅ Doğru!";
@@ -507,7 +506,7 @@ for i in range(1, 4):
         }
       });
       const pct = Math.round((score / currentQuiz.length) * 100);
-      document.getElementById("quizScore").innerHTML = `<div class="info-box"><b>Toplam Puan:</b> ${score} / ${currentQuiz.length} (%${pct} Başarı)</div>`;
+      document.getElementById("quizScore").innerHTML = `<div class="info-box"><b>Toplam Puan:</b> ${score} / ${currentQuiz.length} (\%${pct} Başarı)</div>`;
     }
 
     loadChats();
