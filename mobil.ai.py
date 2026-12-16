@@ -30,7 +30,7 @@ client = Groq(api_key=api_key)
 
 CHATS_FILE = "user_chats.json"
 FIXED_MODEL = "openai/gpt-oss-120b"
-VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+VISION_MODEL = "qwen/qwen3.8-27b"
 STT_MODEL = "whisper-large-v3-turbo"
 
 PERSONA_PROMPTS = {
