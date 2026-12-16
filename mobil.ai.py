@@ -24,7 +24,7 @@ except ImportError:
 load_dotenv()
 api_key = os.getenv("GROQ_API_KEY")
 if not api_key:
-    raise RuntimeError("GROQ_API_KEY bulunamadı! .env dosyasını kontrol et.")
+    raise RuntimeError("GROQ_API_KEY bulunamadı! .env veya ortam değişkenlerini kontrol et.")
 
 client = Groq(api_key=api_key)
 
@@ -319,4 +319,5 @@ def generate_quiz(req: QuizRequest):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
