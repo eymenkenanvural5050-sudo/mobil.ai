@@ -197,7 +197,7 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
     users = load_store(USERS_KEY, USERS_FILE, {})
     email = email.lower().strip()
     today = date.today().isoformat()
-    is_admin = email in ADMIN_EMAILS
+    is_root_admin = email in ADMIN_EMAILS
 
     if email not in users:
         users[email] = {
@@ -205,8 +205,8 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
             "name": name or email.split("@")[0],
             "picture": picture,
             "auth_provider": auth_provider,
-            "is_admin": is_admin,
-            "is_plus": is_admin,
+            "is_admin": is_root_admin,
+            "is_plus": is_root_admin,
             "daily_date": today,
             "daily_used": 0,
             "created_at": datetime.now().isoformat()
@@ -216,7 +216,7 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
             users[email]["name"] = name
         if picture:
             users[email]["picture"] = picture
-        if is_admin:
+        if is_root_admin:
             users[email]["is_admin"] = True
             users[email]["is_plus"] = True
         if users[email].get("daily_date") != today:
@@ -228,7 +228,9 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
 
 
 def public_user_info(user: dict):
-    is_admin = bool(user.get("is_admin", False)) or (user["email"].lower() in ADMIN_EMAILS)
+    email = user["email"].lower()
+    is_root_admin = email in ADMIN_EMAILS
+    is_admin = bool(user.get("is_admin", False)) or is_root_admin
     is_plus = bool(user.get("is_plus", False)) or is_admin
     return {
         "email": user["email"],
@@ -236,6 +238,7 @@ def public_user_info(user: dict):
         "picture": user.get("picture", ""),
         "auth_provider": user.get("auth_provider", "email"),
         "is_admin": is_admin,
+        "is_root_admin": is_root_admin,
         "is_plus": is_plus,
         "daily_used": int(user.get("daily_used", 0)),
         "daily_limit": None if is_plus else FREE_DAILY_LIMIT
@@ -350,6 +353,19 @@ class PlusPlanRequest(BaseModel):
 class AdminTogglePlusRequest(BaseModel):
     email: str
     is_plus: bool
+
+
+class AdminToggleAdminRequest(BaseModel):
+    email: str
+    is_admin: bool
+
+
+class AdminCreateUserRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    is_plus: bool = False
+    is_admin: bool = False
 
 
 class CodeRequest(BaseModel):
@@ -518,6 +534,7 @@ def admin_overview(user: dict = Depends(get_current_user)):
         "db_connected": USE_DB,
         "total_users": len(user_list),
         "plus_users": sum(1 for u in user_list if u["is_plus"]),
+        "admin_users": sum(1 for u in user_list if u["is_admin"]),
         "pending_requests": [r for r in reqs if r.get("status") == "pending"],
         "users": sorted(user_list, key=lambda x: (not x["is_admin"], not x["is_plus"], x["email"]))
     }
@@ -545,6 +562,100 @@ def admin_toggle_plus(req: AdminTogglePlusRequest, user: dict = Depends(get_curr
 
     status_text = "Plus verildi" if req.is_plus else "Plus alındı"
     return {"message": f"{target} → {status_text}.", "user": public_user_info(users[target])}
+
+
+@app.post("/api/admin/toggle-admin")
+def admin_toggle_admin(req: AdminToggleAdminRequest, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    target = req.email.strip().lower()
+    if not is_valid_email(target):
+        raise HTTPException(status_code=400, detail="Geçerli bir e-posta adresi girin.")
+
+    users = load_store(USERS_KEY, USERS_FILE, {})
+    if target not in users:
+        raise HTTPException(status_code=404, detail="Bu e-posta ile kayıtlı kullanıcı bulunamadı.")
+
+    if not req.is_admin:
+        if target in ADMIN_EMAILS:
+            raise HTTPException(status_code=400, detail="Ana yöneticinin (ADMIN_EMAILS) adminlik yetkisi alınamaz.")
+        if target == user["email"].lower():
+            raise HTTPException(status_code=400, detail="Kendi adminlik yetkinizi alamazsınız.")
+
+    users[target]["is_admin"] = req.is_admin
+    if req.is_admin:
+        users[target]["is_plus"] = True
+    save_store(USERS_KEY, USERS_FILE, users)
+
+    status_text = "Adminlik verildi" if req.is_admin else "Adminlik alındı"
+    return {"message": f"{target} → {status_text}.", "user": public_user_info(users[target])}
+
+
+@app.post("/api/admin/create-user")
+def admin_create_user(req: AdminCreateUserRequest, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    email = req.email.strip().lower()
+    name = req.name.strip()
+    password = req.password
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Ad Soyad alanı boş bırakılamaz.")
+    if not is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Geçerli bir e-posta adresi girin.")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalıdır.")
+
+    users = load_store(USERS_KEY, USERS_FILE, {})
+    if email in users:
+        raise HTTPException(status_code=400, detail="Bu e-posta adresi zaten kayıtlı.")
+
+    pw_hash, salt = hash_password(password)
+    is_admin = req.is_admin or (email in ADMIN_EMAILS)
+    is_plus = req.is_plus or is_admin
+
+    users[email] = {
+        "email": email,
+        "name": name,
+        "picture": "",
+        "auth_provider": "email",
+        "password_hash": pw_hash,
+        "password_salt": salt,
+        "is_admin": is_admin,
+        "is_plus": is_plus,
+        "daily_date": date.today().isoformat(),
+        "daily_used": 0,
+        "created_at": datetime.now().isoformat()
+    }
+    save_store(USERS_KEY, USERS_FILE, users)
+    return {"message": f"{email} hesabı oluşturuldu.", "user": public_user_info(users[email])}
+
+
+@app.delete("/api/admin/users/{email}")
+def admin_delete_user(email: str, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    target = email.strip().lower()
+    if target in ADMIN_EMAILS:
+        raise HTTPException(status_code=400, detail="Ana yönetici (ADMIN_EMAILS) hesabı silinemez.")
+    if target == user["email"].lower():
+        raise HTTPException(status_code=400, detail="Kendi aktif hesabınızı silemezsiniz.")
+
+    users = load_store(USERS_KEY, USERS_FILE, {})
+    if target not in users:
+        raise HTTPException(status_code=404, detail="Bu e-posta ile kayıtlı kullanıcı bulunamadı.")
+
+    del users[target]
+    save_store(USERS_KEY, USERS_FILE, users)
+
+    all_chats = load_store(CHATS_KEY, CHATS_FILE, {})
+    if target in all_chats:
+        del all_chats[target]
+        save_store(CHATS_KEY, CHATS_FILE, all_chats)
+
+    reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
+    new_reqs = [r for r in reqs if r.get("email") != target]
+    if len(new_reqs) != len(reqs):
+        save_store(REQUESTS_KEY, REQUESTS_FILE, new_reqs)
+
+    return {"message": f"{target} hesabı silindi."}
 
 
 # --- SOHBETLER ---
