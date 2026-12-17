@@ -31,6 +31,12 @@ try:
 except ImportError:
     HAS_GTTS = False
 
+try:
+    import psycopg2
+    HAS_PG = True
+except ImportError:
+    HAS_PG = False
+
 load_dotenv()
 
 APP_NAME = "Vektor AI"
@@ -39,6 +45,10 @@ if not api_key:
     raise RuntimeError("GROQ_API_KEY bulunamadı! .env veya Render ortam değişkenlerini kontrol et.")
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
 SESSION_SECRET = os.getenv("SESSION_SECRET", hashlib.sha256(api_key.encode()).hexdigest())
 PLUS_CODES = {
     c.strip().upper()
@@ -57,9 +67,15 @@ PLUS_PAYMENT_URL = os.getenv("PLUS_PAYMENT_URL", "").strip()
 
 client = Groq(api_key=api_key)
 
+USE_DB = bool(DATABASE_URL and HAS_PG)
+CHATS_KEY = "user_chats"
+USERS_KEY = "users"
+REQUESTS_KEY = "plus_requests"
+
 CHATS_FILE = "user_chats.json"
 USERS_FILE = "users.json"
 REQUESTS_FILE = "plus_requests.json"
+
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 STT_MODEL = "whisper-large-v3-turbo"
@@ -76,10 +92,50 @@ os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-# --- DOSYA VE ŞİFRE YARDIMCILARI ---
-def load_json(path, default):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
+# --- KALICI VERİTABANI / JSON DEPOLAMA ---
+def _db_connect():
+    return psycopg2.connect(DATABASE_URL)
+
+
+def init_db():
+    if not USE_DB:
+        return
+    try:
+        with _db_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS app_store (
+                        store_key TEXT PRIMARY KEY,
+                        store_value TEXT NOT NULL
+                    )
+                    """
+                )
+            conn.commit()
+    except Exception as e:
+        print(f"DB başlatma hatası: {e}")
+
+
+init_db()
+
+
+def load_store(store_key: str, file_path: str, default):
+    if USE_DB:
+        try:
+            with _db_connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT store_value FROM app_store WHERE store_key = %s", (store_key,))
+                    row = cur.fetchone()
+                    if row:
+                        data = json.loads(row[0])
+                        if isinstance(data, type(default)):
+                            return data
+            return default
+        except Exception as e:
+            print(f"DB okuma hatası ({store_key}): {e}")
+
+    if os.path.exists(file_path):
+        with open(file_path, "r", encoding="utf-8") as f:
             try:
                 data = json.load(f)
                 if isinstance(data, type(default)):
@@ -89,11 +145,30 @@ def load_json(path, default):
     return default
 
 
-def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
+def save_store(store_key: str, file_path: str, data):
+    if USE_DB:
+        try:
+            payload = json.dumps(data, ensure_ascii=False)
+            with _db_connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO app_store (store_key, store_value)
+                        VALUES (%s, %s)
+                        ON CONFLICT (store_key) DO UPDATE SET store_value = EXCLUDED.store_value
+                        """,
+                        (store_key, payload)
+                    )
+                conn.commit()
+            return
+        except Exception as e:
+            print(f"DB yazma hatası ({store_key}): {e}")
+
+    with open(file_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
+# --- ŞİFRE VE KULLANICI YARDIMCILARI ---
 def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
     if not salt:
         salt = secrets.token_hex(16)
@@ -111,15 +186,15 @@ def is_valid_email(email: str) -> bool:
 
 
 def get_user_chats(email: str):
-    all_data = load_json(CHATS_FILE, {})
+    all_data = load_store(CHATS_KEY, CHATS_FILE, {})
     if email not in all_data or not isinstance(all_data[email], dict) or not all_data[email]:
         all_data[email] = {"Sohbet 1": []}
-        save_json(CHATS_FILE, all_data)
+        save_store(CHATS_KEY, CHATS_FILE, all_data)
     return all_data, all_data[email]
 
 
 def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: str = "google"):
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     email = email.lower().strip()
     today = date.today().isoformat()
     is_admin = email in ADMIN_EMAILS
@@ -148,7 +223,7 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
             users[email]["daily_date"] = today
             users[email]["daily_used"] = 0
 
-    save_json(USERS_FILE, users)
+    save_store(USERS_KEY, USERS_FILE, users)
     return users[email]
 
 
@@ -168,23 +243,24 @@ def public_user_info(user: dict):
 
 
 def increment_daily_usage(email: str):
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     today = date.today().isoformat()
     if email in users:
         if users[email].get("daily_date") != today:
             users[email]["daily_date"] = today
             users[email]["daily_used"] = 0
         users[email]["daily_used"] += 1
-        save_json(USERS_FILE, users)
+        save_store(USERS_KEY, USERS_FILE, users)
         return users[email]
     return None
 
 
 # --- OTURUM TOKEN (HMAC) ---
-def create_session_token(email: str) -> str:
+def create_session_token(email: str, remember: bool = True) -> str:
+    duration = 60 * 60 * 24 * 30 if remember else 60 * 60 * 24
     payload = {
         "email": email.lower(),
-        "exp": int(time.time()) + 60 * 60 * 24 * 30
+        "exp": int(time.time()) + duration
     }
     raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     sig = hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
@@ -211,15 +287,14 @@ def get_current_user(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=401, detail="Giriş yapmanız gerekiyor.")
     token = authorization.split(" ", 1)[1].strip()
     email = verify_session_token(token)
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     if email not in users:
-        raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı.")
+        raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı. Lütfen tekrar giriş yapın.")
     return get_or_create_user(email, users[email].get("name", ""), users[email].get("picture", ""))
 
 
 def require_plus(user: dict):
-    info = public_user_info(user)
-    if not info["is_plus"]:
+    if not public_user_info(user)["is_plus"]:
         raise HTTPException(
             status_code=403,
             detail="Bu özellik Vektor Plus üyelerine özeldir. Planlar ekranından Plus'a geçebilirsiniz."
@@ -227,8 +302,7 @@ def require_plus(user: dict):
 
 
 def require_admin(user: dict):
-    info = public_user_info(user)
-    if not info["is_admin"]:
+    if not public_user_info(user)["is_admin"]:
         raise HTTPException(status_code=403, detail="Bu işlem için Admin yetkisi gerekiyor.")
 
 
@@ -249,17 +323,20 @@ def text_to_speech_b64(text: str):
 # --- İSTEK MODELLERİ ---
 class GoogleAuthRequest(BaseModel):
     credential: str
+    remember: bool = True
 
 
 class RegisterRequest(BaseModel):
     name: str
     email: str
     password: str
+    remember: bool = True
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+    remember: bool = True
 
 
 class PlusCodeRequest(BaseModel):
@@ -305,6 +382,7 @@ def get_config():
         "google_client_id": GOOGLE_CLIENT_ID,
         "has_gtts": HAS_GTTS,
         "free_daily_limit": FREE_DAILY_LIMIT,
+        "db_connected": USE_DB,
         "pricing": {
             "monthly": PLUS_PRICE_MONTHLY,
             "yearly": PLUS_PRICE_YEARLY,
@@ -313,7 +391,7 @@ def get_config():
     }
 
 
-# --- KİMLİK DOĞRULAMA (GOOGLE + E-POSTA/ŞİFRE) ---
+# --- KİMLİK DOĞRULAMA ---
 @app.post("/api/auth/register")
 def auth_register(req: RegisterRequest):
     email = req.email.strip().lower()
@@ -327,7 +405,7 @@ def auth_register(req: RegisterRequest):
     if len(password) < 6:
         raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalıdır.")
 
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     if email in users:
         raise HTTPException(status_code=400, detail="Bu e-posta adresi zaten kayıtlı. Giriş yapmayı deneyin.")
 
@@ -346,8 +424,8 @@ def auth_register(req: RegisterRequest):
         "daily_used": 0,
         "created_at": datetime.now().isoformat()
     }
-    save_json(USERS_FILE, users)
-    token = create_session_token(email)
+    save_store(USERS_KEY, USERS_FILE, users)
+    token = create_session_token(email, req.remember)
     return {"token": token, "user": public_user_info(users[email])}
 
 
@@ -356,7 +434,7 @@ def auth_login(req: LoginRequest):
     email = req.email.strip().lower()
     password = req.password
 
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     if email not in users:
         raise HTTPException(status_code=401, detail="Bu e-posta ile kayıtlı hesap bulunamadı.")
 
@@ -368,7 +446,7 @@ def auth_login(req: LoginRequest):
         raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
 
     user = get_or_create_user(email, user.get("name", ""), user.get("picture", ""), user.get("auth_provider", "email"))
-    token = create_session_token(email)
+    token = create_session_token(email, req.remember)
     return {"token": token, "user": public_user_info(user)}
 
 
@@ -390,7 +468,7 @@ def auth_google(req: GoogleAuthRequest):
         name = idinfo.get("name", email.split("@")[0])
         picture = idinfo.get("picture", "")
         user = get_or_create_user(email, name, picture, "google")
-        token = create_session_token(user["email"])
+        token = create_session_token(user["email"], req.remember)
         return {"token": token, "user": public_user_info(user)}
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Google doğrulama başarısız: {e}")
@@ -407,15 +485,15 @@ def activate_plus(req: PlusCodeRequest, user: dict = Depends(get_current_user)):
     code = req.code.strip().upper()
     if code not in PLUS_CODES:
         raise HTTPException(status_code=400, detail="Geçersiz Plus aktivasyon kodu.")
-    users = load_json(USERS_FILE, {})
+    users = load_store(USERS_KEY, USERS_FILE, {})
     users[user["email"]]["is_plus"] = True
-    save_json(USERS_FILE, users)
+    save_store(USERS_KEY, USERS_FILE, users)
     return {"message": "Tebrikler! Vektor Plus üyeliğiniz aktif edildi.", "user": public_user_info(users[user["email"]])}
 
 
 @app.post("/api/plus/request")
 def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
-    reqs = load_json(REQUESTS_FILE, [])
+    reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
     email = user["email"]
     reqs = [r for r in reqs if r.get("email") != email]
     reqs.append({
@@ -425,7 +503,7 @@ def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
         "status": "pending",
         "created_at": datetime.now().strftime("%d.%m.%Y %H:%M")
     })
-    save_json(REQUESTS_FILE, reqs)
+    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs)
     return {"message": f"{req.plan} plan talebiniz alındı! Yönetici onayladığında Plus otomatik açılacaktır."}
 
 
@@ -433,10 +511,11 @@ def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
 @app.get("/api/admin/overview")
 def admin_overview(user: dict = Depends(get_current_user)):
     require_admin(user)
-    users = load_json(USERS_FILE, {})
-    reqs = load_json(REQUESTS_FILE, [])
+    users = load_store(USERS_KEY, USERS_FILE, {})
+    reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
     user_list = [public_user_info(u) for u in users.values()]
     return {
+        "db_connected": USE_DB,
         "total_users": len(user_list),
         "plus_users": sum(1 for u in user_list if u["is_plus"]),
         "pending_requests": [r for r in reqs if r.get("status") == "pending"],
@@ -448,20 +527,24 @@ def admin_overview(user: dict = Depends(get_current_user)):
 def admin_toggle_plus(req: AdminTogglePlusRequest, user: dict = Depends(get_current_user)):
     require_admin(user)
     target = req.email.strip().lower()
-    users = load_json(USERS_FILE, {})
+    if not is_valid_email(target):
+        raise HTTPException(status_code=400, detail="Geçerli bir e-posta adresi girin.")
+
+    users = load_store(USERS_KEY, USERS_FILE, {})
     if target not in users:
-        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+        raise HTTPException(status_code=404, detail="Bu e-posta ile kayıtlı kullanıcı bulunamadı.")
+
     users[target]["is_plus"] = req.is_plus
-    save_json(USERS_FILE, users)
+    save_store(USERS_KEY, USERS_FILE, users)
 
-    if req.is_plus:
-        reqs = load_json(REQUESTS_FILE, [])
-        for r in reqs:
-            if r.get("email") == target:
-                r["status"] = "approved"
-        save_json(REQUESTS_FILE, reqs)
+    reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
+    for r in reqs:
+        if r.get("email") == target:
+            r["status"] = "approved" if req.is_plus else "revoked"
+    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs)
 
-    return {"message": f"{target} güncellendi.", "user": public_user_info(users[target])}
+    status_text = "Plus verildi" if req.is_plus else "Plus alındı"
+    return {"message": f"{target} → {status_text}.", "user": public_user_info(users[target])}
 
 
 # --- SOHBETLER ---
@@ -480,7 +563,7 @@ def create_chat(user: dict = Depends(get_current_user)):
     new_name = f"Sohbet {idx}"
     user_chats[new_name] = []
     all_data[user["email"]] = user_chats
-    save_json(CHATS_FILE, all_data)
+    save_store(CHATS_KEY, CHATS_FILE, all_data)
     return {"new_chat": new_name, "chats": user_chats}
 
 
@@ -494,7 +577,7 @@ def delete_chat(chat_name: str, user: dict = Depends(get_current_user)):
     else:
         user_chats[chat_name] = []
     all_data[user["email"]] = user_chats
-    save_json(CHATS_FILE, all_data)
+    save_store(CHATS_KEY, CHATS_FILE, all_data)
     return {"chats": user_chats, "active_chat": list(user_chats.keys())[0]}
 
 
@@ -618,7 +701,7 @@ async def chat_endpoint(
 
         user_chats[chat_name].append({"role": "assistant", "content": reply, "meta": meta_text})
         all_data[user["email"]] = user_chats
-        save_json(CHATS_FILE, all_data)
+        save_store(CHATS_KEY, CHATS_FILE, all_data)
 
         updated_user = increment_daily_usage(user["email"]) or user
         audio_b64 = text_to_speech_b64(reply) if (voice_reply and info["is_plus"]) else None
