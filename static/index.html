@@ -536,20 +536,7 @@ for i in range(1, 4):
             </div>
           </div>
 
-          <!-- HIZLI E-POSTA İŞLEMLERİ -->
-          <div class="admin-card">
-            <div style="font-weight:700; font-size:14px;">⚡ E-posta ile Hızlı Yetki / Silme</div>
-            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." />
-            <div class="admin-action-bar">
-              <button class="btn btn-gold" onclick="adminManualAction('plus', true)">⚡ Plus Ver</button>
-              <button class="btn btn-danger" onclick="adminManualAction('plus', false)">🚫 Plus Al</button>
-              <button class="btn btn-sky" onclick="adminManualAction('admin', true)">👑 Adminlik Ver</button>
-              <button class="btn btn-danger" onclick="adminManualAction('admin', false)">⬇️ Adminlik Al</button>
-              <button class="btn btn-danger" onclick="adminManualAction('delete', false)">🗑️ Hesap Sil</button>
-            </div>
-            <div id="adminActionMsg" style="font-size:13px;"></div>
-          </div>
-
+          <div id="adminActionMsg" style="font-size:13px; min-height:18px;"></div>
           <div id="pendingReqsBox"></div>
 
           <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
@@ -932,17 +919,6 @@ for i in range(1, 4):
         document.getElementById("newAccAdmin").checked = false;
         loadAdminPanel();
       }
-    }
-
-    async function adminManualAction(type, flag) {
-      const email = document.getElementById("adminTargetEmail").value.trim();
-      if (!email) {
-        setAdminMsg("Lütfen bir e-posta adresi yazın.", false);
-        return;
-      }
-      if (type === "plus") await adminTogglePlus(email, flag);
-      else if (type === "admin") await adminToggleAdmin(email, flag);
-      else if (type === "delete") await adminDeleteUser(email);
     }
 
     async function adminTogglePlus(email, isPlus) {
