@@ -7,3 +7,4 @@ gTTS
 pydantic
 google-auth
 requests
+psycopg2-binary
