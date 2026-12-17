@@ -7,6 +7,7 @@ import json
 import hmac
 import base64
 import hashlib
+import secrets
 from io import BytesIO
 from datetime import datetime, date
 from dotenv import load_dotenv
@@ -50,11 +51,15 @@ ADMIN_EMAILS = {
     if e.strip()
 }
 FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "15"))
+PLUS_PRICE_MONTHLY = os.getenv("PLUS_PRICE_MONTHLY", "₺149")
+PLUS_PRICE_YEARLY = os.getenv("PLUS_PRICE_YEARLY", "₺1.290")
+PLUS_PAYMENT_URL = os.getenv("PLUS_PAYMENT_URL", "").strip()
 
 client = Groq(api_key=api_key)
 
 CHATS_FILE = "user_chats.json"
 USERS_FILE = "users.json"
+REQUESTS_FILE = "plus_requests.json"
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 STT_MODEL = "whisper-large-v3-turbo"
@@ -71,7 +76,7 @@ os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-# --- DOSYA YARDIMCILARI ---
+# --- DOSYA VE ŞİFRE YARDIMCILARI ---
 def load_json(path, default):
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
@@ -89,42 +94,55 @@ def save_json(path, data):
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
-def load_all_chats():
-    data = load_json(CHATS_FILE, {})
-    return data
+def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
+    if not salt:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return dk.hex(), salt
+
+
+def verify_password(password: str, stored_hash: str, salt: str) -> bool:
+    dk, _ = hash_password(password, salt)
+    return hmac.compare_digest(dk, stored_hash)
+
+
+def is_valid_email(email: str) -> bool:
+    return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email))
 
 
 def get_user_chats(email: str):
-    all_data = load_all_chats()
-    if email not in all_data or not isinstance(all_data[email], dict):
-        all_data[email] = {"Sohbet 1": []}
-        save_json(CHATS_FILE, all_data)
-    elif not all_data[email]:
+    all_data = load_json(CHATS_FILE, {})
+    if email not in all_data or not isinstance(all_data[email], dict) or not all_data[email]:
         all_data[email] = {"Sohbet 1": []}
         save_json(CHATS_FILE, all_data)
     return all_data, all_data[email]
 
 
-def get_or_create_user(email: str, name: str, picture: str = ""):
+def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: str = "google"):
     users = load_json(USERS_FILE, {})
-    email = email.lower()
+    email = email.lower().strip()
     today = date.today().isoformat()
+    is_admin = email in ADMIN_EMAILS
 
     if email not in users:
         users[email] = {
             "email": email,
             "name": name or email.split("@")[0],
             "picture": picture,
-            "is_plus": email in ADMIN_EMAILS,
+            "auth_provider": auth_provider,
+            "is_admin": is_admin,
+            "is_plus": is_admin,
             "daily_date": today,
             "daily_used": 0,
             "created_at": datetime.now().isoformat()
         }
     else:
-        users[email]["name"] = name or users[email].get("name", email.split("@")[0])
+        if name:
+            users[email]["name"] = name
         if picture:
             users[email]["picture"] = picture
-        if email in ADMIN_EMAILS:
+        if is_admin:
+            users[email]["is_admin"] = True
             users[email]["is_plus"] = True
         if users[email].get("daily_date") != today:
             users[email]["daily_date"] = today
@@ -135,13 +153,17 @@ def get_or_create_user(email: str, name: str, picture: str = ""):
 
 
 def public_user_info(user: dict):
+    is_admin = bool(user.get("is_admin", False)) or (user["email"].lower() in ADMIN_EMAILS)
+    is_plus = bool(user.get("is_plus", False)) or is_admin
     return {
         "email": user["email"],
         "name": user["name"],
         "picture": user.get("picture", ""),
-        "is_plus": bool(user.get("is_plus", False)),
+        "auth_provider": user.get("auth_provider", "email"),
+        "is_admin": is_admin,
+        "is_plus": is_plus,
         "daily_used": int(user.get("daily_used", 0)),
-        "daily_limit": None if user.get("is_plus") else FREE_DAILY_LIMIT
+        "daily_limit": None if is_plus else FREE_DAILY_LIMIT
     }
 
 
@@ -162,7 +184,7 @@ def increment_daily_usage(email: str):
 def create_session_token(email: str) -> str:
     payload = {
         "email": email.lower(),
-        "exp": int(time.time()) + 60 * 60 * 24 * 30  # 30 gün
+        "exp": int(time.time()) + 60 * 60 * 24 * 30
     }
     raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     sig = hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
@@ -192,16 +214,22 @@ def get_current_user(authorization: str | None = Header(default=None)):
     users = load_json(USERS_FILE, {})
     if email not in users:
         raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı.")
-    # Günlük sayaç yenileme
     return get_or_create_user(email, users[email].get("name", ""), users[email].get("picture", ""))
 
 
 def require_plus(user: dict):
-    if not user.get("is_plus"):
+    info = public_user_info(user)
+    if not info["is_plus"]:
         raise HTTPException(
             status_code=403,
-            detail="Bu özellik Vektor Plus üyelerine özeldir. Sol menüden Plus kodunuzu girerek aktif edebilirsiniz."
+            detail="Bu özellik Vektor Plus üyelerine özeldir. Planlar ekranından Plus'a geçebilirsiniz."
         )
+
+
+def require_admin(user: dict):
+    info = public_user_info(user)
+    if not info["is_admin"]:
+        raise HTTPException(status_code=403, detail="Bu işlem için Admin yetkisi gerekiyor.")
 
 
 def text_to_speech_b64(text: str):
@@ -218,13 +246,33 @@ def text_to_speech_b64(text: str):
     return base64.b64encode(fp.read()).decode("utf-8")
 
 
-# --- MODELLER ---
+# --- İSTEK MODELLERİ ---
 class GoogleAuthRequest(BaseModel):
     credential: str
 
 
+class RegisterRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
 class PlusCodeRequest(BaseModel):
     code: str
+
+
+class PlusPlanRequest(BaseModel):
+    plan: str
+
+
+class AdminTogglePlusRequest(BaseModel):
+    email: str
+    is_plus: bool
 
 
 class CodeRequest(BaseModel):
@@ -257,11 +305,73 @@ def get_config():
         "google_client_id": GOOGLE_CLIENT_ID,
         "has_gtts": HAS_GTTS,
         "free_daily_limit": FREE_DAILY_LIMIT,
-        "demo_enabled": not bool(GOOGLE_CLIENT_ID)
+        "pricing": {
+            "monthly": PLUS_PRICE_MONTHLY,
+            "yearly": PLUS_PRICE_YEARLY,
+            "payment_url": PLUS_PAYMENT_URL
+        }
     }
 
 
-# --- KİMLİK DOĞRULAMA ---
+# --- KİMLİK DOĞRULAMA (GOOGLE + E-POSTA/ŞİFRE) ---
+@app.post("/api/auth/register")
+def auth_register(req: RegisterRequest):
+    email = req.email.strip().lower()
+    name = req.name.strip()
+    password = req.password
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Ad Soyad alanı boş bırakılamaz.")
+    if not is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Geçerli bir e-posta adresi girin.")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalıdır.")
+
+    users = load_json(USERS_FILE, {})
+    if email in users:
+        raise HTTPException(status_code=400, detail="Bu e-posta adresi zaten kayıtlı. Giriş yapmayı deneyin.")
+
+    pw_hash, salt = hash_password(password)
+    is_admin = email in ADMIN_EMAILS
+    users[email] = {
+        "email": email,
+        "name": name,
+        "picture": "",
+        "auth_provider": "email",
+        "password_hash": pw_hash,
+        "password_salt": salt,
+        "is_admin": is_admin,
+        "is_plus": is_admin,
+        "daily_date": date.today().isoformat(),
+        "daily_used": 0,
+        "created_at": datetime.now().isoformat()
+    }
+    save_json(USERS_FILE, users)
+    token = create_session_token(email)
+    return {"token": token, "user": public_user_info(users[email])}
+
+
+@app.post("/api/auth/login")
+def auth_login(req: LoginRequest):
+    email = req.email.strip().lower()
+    password = req.password
+
+    users = load_json(USERS_FILE, {})
+    if email not in users:
+        raise HTTPException(status_code=401, detail="Bu e-posta ile kayıtlı hesap bulunamadı.")
+
+    user = users[email]
+    if user.get("auth_provider") == "google" and not user.get("password_hash"):
+        raise HTTPException(status_code=400, detail="Bu hesap Google ile oluşturulmuş. Lütfen Google ile Giriş Yap butonunu kullanın.")
+
+    if not verify_password(password, user.get("password_hash", ""), user.get("password_salt", "")):
+        raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
+
+    user = get_or_create_user(email, user.get("name", ""), user.get("picture", ""), user.get("auth_provider", "email"))
+    token = create_session_token(email)
+    return {"token": token, "user": public_user_info(user)}
+
+
 @app.post("/api/auth/google")
 def auth_google(req: GoogleAuthRequest):
     if not GOOGLE_CLIENT_ID:
@@ -279,20 +389,11 @@ def auth_google(req: GoogleAuthRequest):
             raise ValueError("Google hesabından e-posta alınamadı.")
         name = idinfo.get("name", email.split("@")[0])
         picture = idinfo.get("picture", "")
-        user = get_or_create_user(email, name, picture)
+        user = get_or_create_user(email, name, picture, "google")
         token = create_session_token(user["email"])
         return {"token": token, "user": public_user_info(user)}
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Google doğrulama başarısız: {e}")
-
-
-@app.post("/api/auth/demo")
-def auth_demo():
-    if GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=403, detail="Google ile giriş aktif olduğu için test girişi kapalı.")
-    user = get_or_create_user("demo@vektor.local", "Demo Kullanıcı", "")
-    token = create_session_token(user["email"])
-    return {"token": token, "user": public_user_info(user)}
 
 
 @app.get("/api/me")
@@ -300,6 +401,7 @@ def get_me(user: dict = Depends(get_current_user)):
     return {"user": public_user_info(user)}
 
 
+# --- PLUS SİSTEMİ ---
 @app.post("/api/plus/activate")
 def activate_plus(req: PlusCodeRequest, user: dict = Depends(get_current_user)):
     code = req.code.strip().upper()
@@ -309,6 +411,57 @@ def activate_plus(req: PlusCodeRequest, user: dict = Depends(get_current_user)):
     users[user["email"]]["is_plus"] = True
     save_json(USERS_FILE, users)
     return {"message": "Tebrikler! Vektor Plus üyeliğiniz aktif edildi.", "user": public_user_info(users[user["email"]])}
+
+
+@app.post("/api/plus/request")
+def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
+    reqs = load_json(REQUESTS_FILE, [])
+    email = user["email"]
+    reqs = [r for r in reqs if r.get("email") != email]
+    reqs.append({
+        "email": email,
+        "name": user["name"],
+        "plan": req.plan,
+        "status": "pending",
+        "created_at": datetime.now().strftime("%d.%m.%Y %H:%M")
+    })
+    save_json(REQUESTS_FILE, reqs)
+    return {"message": f"{req.plan} plan talebiniz alındı! Yönetici onayladığında Plus otomatik açılacaktır."}
+
+
+# --- ADMIN PANELİ ---
+@app.get("/api/admin/overview")
+def admin_overview(user: dict = Depends(get_current_user)):
+    require_admin(user)
+    users = load_json(USERS_FILE, {})
+    reqs = load_json(REQUESTS_FILE, [])
+    user_list = [public_user_info(u) for u in users.values()]
+    return {
+        "total_users": len(user_list),
+        "plus_users": sum(1 for u in user_list if u["is_plus"]),
+        "pending_requests": [r for r in reqs if r.get("status") == "pending"],
+        "users": sorted(user_list, key=lambda x: (not x["is_admin"], not x["is_plus"], x["email"]))
+    }
+
+
+@app.post("/api/admin/toggle-plus")
+def admin_toggle_plus(req: AdminTogglePlusRequest, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    target = req.email.strip().lower()
+    users = load_json(USERS_FILE, {})
+    if target not in users:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+    users[target]["is_plus"] = req.is_plus
+    save_json(USERS_FILE, users)
+
+    if req.is_plus:
+        reqs = load_json(REQUESTS_FILE, [])
+        for r in reqs:
+            if r.get("email") == target:
+                r["status"] = "approved"
+        save_json(REQUESTS_FILE, reqs)
+
+    return {"message": f"{target} güncellendi.", "user": public_user_info(users[target])}
 
 
 # --- SOHBETLER ---
@@ -393,7 +546,8 @@ async def chat_endpoint(
     image: UploadFile | None = File(None),
     user: dict = Depends(get_current_user),
 ):
-    if not user.get("is_plus") and user.get("daily_used", 0) >= FREE_DAILY_LIMIT:
+    info = public_user_info(user)
+    if not info["is_plus"] and info["daily_used"] >= FREE_DAILY_LIMIT:
         raise HTTPException(
             status_code=429,
             detail=f"Günlük {FREE_DAILY_LIMIT} ücretsiz mesaj hakkınız doldu. Sınırsız kullanım için Vektor Plus'a geçin."
@@ -467,7 +621,7 @@ async def chat_endpoint(
         save_json(CHATS_FILE, all_data)
 
         updated_user = increment_daily_usage(user["email"]) or user
-        audio_b64 = text_to_speech_b64(reply) if (voice_reply and user.get("is_plus")) else None
+        audio_b64 = text_to_speech_b64(reply) if (voice_reply and info["is_plus"]) else None
 
         return {
             "user_display": display_prompt,
