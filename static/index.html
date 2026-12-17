@@ -23,17 +23,26 @@
     /* Login Overlay */
     .login-screen {
       position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #05130c 70%);
-      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px; overflow-y: auto;
     }
     .login-card {
-      background: rgba(11, 38, 25, 0.92); border: 1px solid var(--border-green);
-      border-radius: 20px; padding: 36px 30px; max-width: 420px; width: 100%;
-      text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
-      display: flex; flex-direction: column; gap: 16px; align-items: center;
+      background: rgba(11, 38, 25, 0.94); border: 1px solid var(--border-green);
+      border-radius: 20px; padding: 30px 28px; max-width: 420px; width: 100%;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; gap: 14px;
     }
-    .login-logo { font-size: 32px; font-weight: 800; letter-spacing: -0.5px; }
-    .login-sub { font-size: 14px; color: var(--text-muted); line-height: 1.5; }
-    .login-hint { font-size: 12px; color: #fde68a; background: rgba(250, 204, 21, 0.1); border: 1px solid rgba(250, 204, 21, 0.35); padding: 10px 12px; border-radius: 10px; line-height: 1.45; }
+    .login-logo { font-size: 28px; font-weight: 800; text-align: center; }
+    .login-sub { font-size: 13px; color: var(--text-muted); text-align: center; line-height: 1.45; }
+    .auth-tabs { display: flex; background: var(--bg-main); border-radius: 10px; padding: 4px; gap: 4px; }
+    .auth-tab {
+      flex: 1; background: transparent; border: none; color: var(--text-muted);
+      padding: 8px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    .auth-tab.active { background: var(--bg-card); color: var(--text-main); }
+    .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .or-line { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 12px; opacity: 0.7; }
+    .or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--border-green); }
+    .auth-error { font-size: 13px; color: #f87171; text-align: center; min-height: 16px; }
 
     /* App Layout */
     .app-shell { display: none; height: 100vh; width: 100%; overflow: hidden; }
@@ -56,11 +65,12 @@
     .btn-primary:hover { background: var(--accent-light); }
     .btn-gold { background: rgba(250, 204, 21, 0.15); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; font-weight: 600; }
     .btn-gold:hover { background: rgba(250, 204, 21, 0.28); }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
     .btn-full { width: 100%; text-align: left; }
     .chat-item.active { background: rgba(34, 197, 94, 0.28); border-color: var(--accent-light); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 
-    /* Profile & Plan Box */
+    /* Profile Card */
     .user-card {
       background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
       padding: 10px; display: flex; align-items: center; gap: 10px;
@@ -77,6 +87,7 @@
     }
     .plan-free { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
     .plan-plus { background: rgba(250, 204, 21, 0.22); color: var(--gold); }
+    .plan-admin { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; margin-left: 4px; }
     .usage-text { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
 
     .model-box {
@@ -90,10 +101,10 @@
     .header h1 { font-size: 22px; }
     .header p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
 
-    .tabs { display: flex; gap: 12px; padding: 8px 28px 0; border-bottom: 1px solid var(--border-green); }
+    .tabs { display: flex; gap: 12px; padding: 8px 28px 0; border-bottom: 1px solid var(--border-green); overflow-x: auto; }
     .tab-btn {
       background: transparent; border: none; color: var(--text-muted); padding: 10px 14px;
-      cursor: pointer; font-size: 15px; border-bottom: 2px solid transparent;
+      cursor: pointer; font-size: 15px; border-bottom: 2px solid transparent; white-space: nowrap;
     }
     .tab-btn.active { color: var(--accent-light); border-bottom-color: var(--accent-light); font-weight: 600; }
 
@@ -110,7 +121,7 @@
     .quick-row { display: flex; gap: 8px; margin: 12px 0 8px; flex-wrap: wrap; }
     .badges { font-size: 12px; color: var(--accent-light); margin-bottom: 6px; display: flex; gap: 10px; align-items: center; }
 
-    /* Pill Input Bar: [+] [Input] [Mod] [Mic] [Send] */
+    /* Pill Bar */
     .pill-bar-wrap { position: relative; }
     .pill-bar {
       display: flex; align-items: center; gap: 8px;
@@ -120,29 +131,20 @@
     }
     .icon-btn {
       background: transparent; border: none; color: var(--text-main); width: 36px; height: 36px;
-      border-radius: 50%; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
+      border-radius: 50%; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .icon-btn:hover { background: rgba(74, 222, 128, 0.2); }
     .icon-btn.recording { background: rgba(239, 68, 68, 0.35); color: #fecaca; animation: pulse 1s infinite; }
     @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
-
     .send-btn {
       background: var(--accent); border: none; color: #052e16; width: 36px; height: 36px;
       border-radius: 50%; cursor: pointer; font-size: 16px; font-weight: 700;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: 0.2s;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .send-btn:hover { background: var(--accent-light); transform: scale(1.05); }
-
-    .pill-input {
-      flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text-main); font-size: 15px;
-    }
+    .pill-input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text-main); font-size: 15px; }
     .pill-input::placeholder { color: var(--text-muted); opacity: 0.7; }
-    .pill-select {
-      background: transparent; border: none; outline: none; color: var(--text-main); font-size: 14px; cursor: pointer;
-    }
+    .pill-select { background: transparent; border: none; outline: none; color: var(--text-main); font-size: 14px; cursor: pointer; }
     .pill-select option { background: var(--bg-sidebar); color: var(--text-main); }
-
     .attach-menu {
       position: absolute; bottom: 60px; left: 0; background: var(--bg-sidebar);
       border: 1px solid var(--border-green); border-radius: 12px; padding: 12px;
@@ -150,36 +152,47 @@
     }
     .attach-menu.open { display: flex; }
 
-    /* Modal */
+    /* Pricing Modal */
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
-      align-items: center; justify-content: center; z-index: 200; padding: 20px;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: none;
+      align-items: center; justify-content: center; z-index: 200; padding: 20px; overflow-y: auto;
     }
     .modal-bg.open { display: flex; }
     .modal-card {
-      background: var(--bg-sidebar); border: 1px solid rgba(250, 204, 21, 0.5);
-      border-radius: 18px; padding: 26px; max-width: 420px; width: 100%;
-      display: flex; flex-direction: column; gap: 14px;
+      background: var(--bg-sidebar); border: 1px solid rgba(250, 204, 21, 0.45);
+      border-radius: 20px; padding: 26px; max-width: 780px; width: 100%;
+      display: flex; flex-direction: column; gap: 18px;
     }
-    .plus-list { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text-muted); }
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .price-card {
+      background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 14px;
+      padding: 18px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .price-card.featured { border-color: var(--gold); box-shadow: 0 0 20px rgba(250, 204, 21, 0.12); }
+    .price-tag { font-size: 26px; font-weight: 800; color: var(--text-main); }
+    .price-tag span { font-size: 13px; color: var(--text-muted); font-weight: 400; }
+    .plus-list { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); flex: 1; }
 
-    /* Python & Quiz */
+    /* Admin & Panes */
     .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+    .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 14px; }
+    .stat-card .num { font-size: 24px; font-weight: 800; color: var(--accent-light); }
+    table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.admin-table th, table.admin-table td { padding: 10px; border-bottom: 1px solid var(--border-green); text-align: left; }
+
     textarea.code-box {
       width: 100%; height: 200px; background: #04120b; color: #86efac; border: 1px solid var(--border-green);
       border-radius: 10px; padding: 12px; font-family: monospace; font-size: 14px; resize: vertical;
     }
-    pre.output-box {
-      background: #04120b; border: 1px solid var(--border-green); padding: 12px; border-radius: 10px;
-      color: #dcfce7; overflow-x: auto; font-family: monospace;
-    }
+    pre.output-box { background: #04120b; border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; color: #dcfce7; overflow-x: auto; font-family: monospace; }
     .error-box { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(248, 113, 113, 0.5); padding: 12px; border-radius: 10px; }
     .info-box { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; white-space: pre-wrap; }
     .quiz-card { background: var(--bg-card); border: 1px solid var(--border-green); padding: 14px; border-radius: 12px; }
     .quiz-card label { display: block; margin-top: 6px; cursor: pointer; }
     input.text-field, select.select-field {
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
-      padding: 8px 12px; border-radius: 8px; outline: none; width: 100%;
+      padding: 10px 12px; border-radius: 8px; outline: none; width: 100%; font-size: 14px;
     }
 
     @media (max-width: 768px) {
@@ -190,38 +203,84 @@
 </head>
 <body>
 
-  <!-- GİRİŞ EKRANI -->
+  <!-- GİRİŞ / KAYIT OL EKRANI -->
   <div id="loginScreen" class="login-screen">
     <div class="login-card">
       <div class="login-logo">⚡ Vektor AI</div>
-      <div class="login-sub">
-        Kişisel yapay zeka asistanınız, Python laboratuvarınız ve dinamik quiz platformunuz. Devam etmek için Google hesabınızla giriş yapın.
+      <div class="login-sub">Akıllı Çalışma, Kodlama ve Öğrenme Platformu</div>
+
+      <div class="auth-tabs">
+        <button id="tabLoginBtn" class="auth-tab active" onclick="switchAuthMode('login')">Giriş Yap</button>
+        <button id="tabRegisterBtn" class="auth-tab" onclick="switchAuthMode('register')">Kayıt Ol</button>
       </div>
-      <div id="googleBtnContainer"></div>
-      <div id="loginNotice" class="login-hint" style="display:none;"></div>
-      <button id="demoLoginBtn" class="btn btn-primary" style="display:none; width:100%;" onclick="demoLogin()">
-        Test Girişi ile Devam Et
-      </button>
+
+      <form id="authForm" class="auth-form" onsubmit="submitAuthForm(event)">
+        <input id="authName" class="text-field" type="text" placeholder="Ad Soyad" style="display:none;" />
+        <input id="authEmail" class="text-field" type="email" placeholder="E-posta / Gmail adresiniz" required />
+        <input id="authPassword" class="text-field" type="password" placeholder="Şifre (en az 6 karakter)" required />
+        <div id="authError" class="auth-error"></div>
+        <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:10px;">Giriş Yap</button>
+      </form>
+
+      <div id="googleDivider" class="or-line">veya</div>
+      <div id="googleBtnContainer" style="display:flex; justify-content:center;"></div>
     </div>
   </div>
 
-  <!-- PLUS MODAL -->
+  <!-- PLUS FİYATLANDIRMA MODAL -->
   <div id="plusModal" class="modal-bg">
     <div class="modal-card">
-      <h3>⚡ Vektor Plus'a Geç</h3>
-      <ul class="plus-list">
-        <li>✅ Sınırsız günlük mesaj hakkı</li>
-        <li>✅ Fotoğraf analizi (qwen3.8-27b)</li>
-        <li>✅ Sesli konuşma &amp; sesli yanıt okuma</li>
-        <li>✅ AI destekli Python hata ayıklama</li>
-        <li>✅ Dinamik AI quiz üretici &amp; .md dışa aktarma</li>
-      </ul>
-      <input id="plusCodeInput" class="text-field" type="text" placeholder="Plus aktivasyon kodunu girin..." />
-      <div id="plusMsg" style="font-size:13px;"></div>
-      <div class="btn-row">
-        <button class="btn btn-primary" style="flex:1" onclick="activatePlus()">Aktif Et</button>
-        <button class="btn" onclick="closePlusModal()">Kapat</button>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>⚡ Vektor AI Planlar &amp; Fiyatlandırma</h3>
+        <button class="btn" onclick="closePlusModal()">✕</button>
       </div>
+
+      <div class="pricing-grid">
+        <div class="price-card">
+          <h4>Standart</h4>
+          <div class="price-tag">₺0 <span>/ ay</span></div>
+          <ul class="plus-list">
+            <li>✅ Günlük 15 mesaj hakkı</li>
+            <li>✅ Canlı Python çalıştırıcı</li>
+            <li>✅ Çoklu sohbet desteği</li>
+            <li>❌ Fotoğraf analizi</li>
+            <li>❌ Sesli konuşma &amp; Quiz</li>
+          </ul>
+          <button class="btn" disabled>Mevcut Ücretsiz Plan</button>
+        </div>
+
+        <div class="price-card featured">
+          <h4>⚡ Plus Aylık</h4>
+          <div class="price-tag"><span id="priceMonthly">₺149</span> <span>/ ay</span></div>
+          <ul class="plus-list">
+            <li>✅ Sınırsız günlük mesaj</li>
+            <li>✅ Fotoğraf analizi</li>
+            <li>✅ Sesli konuşma &amp; okuma</li>
+            <li>✅ AI Python hata ayıklama</li>
+            <li>✅ Dinamik AI Quiz &amp; .md indir</li>
+          </ul>
+          <button class="btn btn-gold" onclick="selectPlusPlan('Aylık Plus')">Aylık Plus Seç</button>
+        </div>
+
+        <div class="price-card featured">
+          <h4>🏆 Plus Yıllık <span style="font-size:11px; color:#4ade80;">(%28 İndirim)</span></h4>
+          <div class="price-tag"><span id="priceYearly">₺1.290</span> <span>/ yıl</span></div>
+          <ul class="plus-list">
+            <li>✅ Tüm Aylık Plus özellikleri</li>
+            <li>✅ 12 ay kesintisiz erişim</li>
+            <li>✅ Öncelikli yeni özellikler</li>
+            <li>✅ Tek seferlik yıllık ödeme</li>
+          </ul>
+          <button class="btn btn-primary" onclick="selectPlusPlan('Yıllık Plus')">Yıllık Plus Seç</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input id="plusCodeInput" class="text-field" type="text" placeholder="Varsa aktivasyon kodunuzu girin..." style="flex:1; min-width:200px;" />
+        <button class="btn btn-primary" onclick="activatePlus()">Kodu Aktif Et</button>
+      </div>
+      <div id="plusMsg" style="font-size:13px;"></div>
     </div>
   </div>
 
@@ -234,12 +293,15 @@
         <div id="userAvatar" class="user-avatar">U</div>
         <div class="user-info">
           <div id="userName" class="user-name">Kullanıcı</div>
-          <span id="userPlanBadge" class="plan-badge plan-free">Standart</span>
+          <div>
+            <span id="userPlanBadge" class="plan-badge plan-free">Standart</span>
+            <span id="adminBadge" class="plan-badge plan-admin" style="display:none;">Admin</span>
+          </div>
           <div id="userUsage" class="usage-text">0 / 15 mesaj</div>
         </div>
       </div>
 
-      <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal()">⚡ Plus Kodu Gir / Yükselt</button>
+      <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal()">⚡ Planlar &amp; Plus'a Geç</button>
 
       <div class="divider"></div>
       <div class="toggle-row">
@@ -275,6 +337,7 @@
         <button class="tab-btn active" onclick="switchTab('chat', this)">💬 Sohbet</button>
         <button class="tab-btn" onclick="switchTab('python', this)">💻 Python</button>
         <button class="tab-btn" onclick="switchTab('quiz', this)">🏆 Quiz</button>
+        <button id="adminTabBtn" class="tab-btn" style="display:none;" onclick="switchTab('admin', this); loadAdminPanel();">👑 Yönetim</button>
       </div>
 
       <!-- 1. SEKME: SOHBET -->
@@ -345,12 +408,35 @@ for i in range(1, 4):
           <div id="quizContainer" style="display:flex; flex-direction:column; gap:12px;"></div>
         </div>
       </section>
+
+      <!-- 4. SEKME: ADMIN PANELİ -->
+      <section id="tab-admin" class="tab-content">
+        <div class="scroll-pane">
+          <h3>👑 Yönetici Paneli</h3>
+          <div class="stat-row">
+            <div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div>
+            <div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div>
+            <div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div>
+          </div>
+          <div id="pendingReqsBox"></div>
+          <div style="overflow-x:auto;">
+            <table class="admin-table">
+              <thead>
+                <tr><th>Ad</th><th>E-posta</th><th>Plan</th><th>Günlük Mesaj</th><th>İşlem</th></tr>
+              </thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
   <script>
     let authToken = localStorage.getItem("vektor_token") || "";
     let currentUser = null;
+    let authMode = "login";
+    let appConfig = {};
     let allChats = {};
     let activeChat = "";
     let lastFailedCode = "";
@@ -364,9 +450,49 @@ for i in range(1, 4):
       return { ...extra, Authorization: "Bearer " + authToken };
     }
 
+    function switchAuthMode(mode) {
+      authMode = mode;
+      document.getElementById("authError").textContent = "";
+      document.getElementById("tabLoginBtn").classList.toggle("active", mode === "login");
+      document.getElementById("tabRegisterBtn").classList.toggle("active", mode === "register");
+      document.getElementById("authName").style.display = mode === "register" ? "block" : "none";
+      document.getElementById("authSubmitBtn").textContent = mode === "register" ? "Kayıt Ol" : "Giriş Yap";
+    }
+
+    async function submitAuthForm(e) {
+      e.preventDefault();
+      const errEl = document.getElementById("authError");
+      errEl.textContent = "";
+      const email = document.getElementById("authEmail").value.trim();
+      const password = document.getElementById("authPassword").value;
+      const name = document.getElementById("authName").value.trim();
+
+      const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const payload = authMode === "register" ? { name, email, password } : { email, password };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.detail || "İşlem başarısız.";
+        return;
+      }
+      authToken = data.token;
+      localStorage.setItem("vektor_token", authToken);
+      enterApp(data.user);
+    }
+
     async function initApp() {
       const cfgRes = await fetch("/api/config");
-      const cfg = await cfgRes.json();
+      appConfig = await cfgRes.json();
+
+      if (appConfig.pricing) {
+        document.getElementById("priceMonthly").textContent = appConfig.pricing.monthly;
+        document.getElementById("priceYearly").textContent = appConfig.pricing.yearly;
+      }
 
       if (authToken) {
         const meRes = await fetch("/api/me", { headers: authHeaders() });
@@ -381,11 +507,11 @@ for i in range(1, 4):
       }
 
       document.getElementById("loginScreen").style.display = "flex";
-      if (cfg.google_client_id) {
+      if (appConfig.google_client_id) {
         const tryInitGoogle = () => {
           if (window.google && google.accounts && google.accounts.id) {
             google.accounts.id.initialize({
-              client_id: cfg.google_client_id,
+              client_id: appConfig.google_client_id,
               callback: handleGoogleCredential
             });
             google.accounts.id.renderButton(
@@ -398,10 +524,7 @@ for i in range(1, 4):
         };
         tryInitGoogle();
       } else {
-        const notice = document.getElementById("loginNotice");
-        notice.style.display = "block";
-        notice.textContent = "GOOGLE_CLIENT_ID henüz ayarlanmadığı için test girişi aktif. Render/env içine eklediğinizde Google butonu otomatik görünür.";
-        document.getElementById("demoLoginBtn").style.display = "block";
+        document.getElementById("googleDivider").style.display = "none";
       }
     }
 
@@ -413,19 +536,7 @@ for i in range(1, 4):
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.detail || "Google girişi başarısız.");
-        return;
-      }
-      authToken = data.token;
-      localStorage.setItem("vektor_token", authToken);
-      enterApp(data.user);
-    }
-
-    async function demoLogin() {
-      const res = await fetch("/api/auth/demo", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.detail || "Test girişi kapalı.");
+        document.getElementById("authError").textContent = data.detail || "Google girişi başarısız.";
         return;
       }
       authToken = data.token;
@@ -450,9 +561,15 @@ for i in range(1, 4):
         avatar.textContent = (user.name || "U")[0].toUpperCase();
       }
       const badge = document.getElementById("userPlanBadge");
+      const adminBadge = document.getElementById("adminBadge");
+      const adminTabBtn = document.getElementById("adminTabBtn");
       const usage = document.getElementById("userUsage");
       const upgradeBtn = document.getElementById("upgradeBtn");
       const exportLock = document.getElementById("exportLock");
+
+      adminBadge.style.display = user.is_admin ? "inline-block" : "none";
+      adminTabBtn.style.display = user.is_admin ? "inline-block" : "none";
+
       if (user.is_plus) {
         badge.textContent = "⚡ Vektor Plus";
         badge.className = "plan-badge plan-plus";
@@ -484,6 +601,22 @@ for i in range(1, 4):
       document.getElementById("plusModal").classList.remove("open");
     }
 
+    async function selectPlusPlan(planName) {
+      if (appConfig.pricing && appConfig.pricing.payment_url) {
+        window.open(appConfig.pricing.payment_url, "_blank");
+        return;
+      }
+      const msg = document.getElementById("plusMsg");
+      const res = await fetch("/api/plus/request", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ plan: planName })
+      });
+      const data = await res.json();
+      msg.style.color = res.ok ? "#4ade80" : "#f87171";
+      msg.textContent = data.message || data.detail || "Talep gönderilemedi.";
+    }
+
     async function activatePlus() {
       const code = document.getElementById("plusCodeInput").value.trim();
       const msg = document.getElementById("plusMsg");
@@ -502,6 +635,53 @@ for i in range(1, 4):
       msg.textContent = data.message;
       updateUserUI(data.user);
       setTimeout(closePlusModal, 900);
+    }
+
+    async function loadAdminPanel() {
+      const res = await fetch("/api/admin/overview", { headers: authHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("statTotalUsers").textContent = data.total_users;
+      document.getElementById("statPlusUsers").textContent = data.plus_users;
+      document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
+
+      const reqBox = document.getElementById("pendingReqsBox");
+      if (data.pending_requests.length > 0) {
+        reqBox.innerHTML = `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` +
+          data.pending_requests.map(r =>
+            `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
+              <button class="btn btn-primary" onclick="adminTogglePlus('${r.email}', true)">Onayla</button>
+            </div>`
+          ).join("") + `</div>`;
+      } else {
+        reqBox.innerHTML = "";
+      }
+
+      const body = document.getElementById("adminUsersBody");
+      body.innerHTML = data.users.map(u => `
+        <tr>
+          <td>${u.name}</td>
+          <td>${u.email}</td>
+          <td>${u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart")}</td>
+          <td>${u.daily_used}</td>
+          <td>
+            ${u.is_admin ? "—" : (u.is_plus
+              ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">Plus Kapat</button>`
+              : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">Plus Ver</button>`
+            )}
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function adminTogglePlus(email, isPlus) {
+      await fetch("/api/admin/toggle-plus", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ email, is_plus: isPlus })
+      });
+      loadAdminPanel();
     }
 
     async function loadChats() {
@@ -590,9 +770,7 @@ for i in range(1, 4):
       document.getElementById("tab-" + name).classList.add("active");
     }
 
-    function toggleAttachMenu() {
-      document.getElementById("attachMenu").classList.toggle("open");
-    }
+    function toggleAttachMenu() { document.getElementById("attachMenu").classList.toggle("open"); }
 
     function updateBadges() {
       const img = document.getElementById("imageInput").files[0];
@@ -610,10 +788,7 @@ for i in range(1, 4):
       document.getElementById("attachMenu").classList.remove("open");
     }
 
-    function sendQuick(text) {
-      document.getElementById("chatInput").value = text;
-      sendMessage();
-    }
+    function sendQuick(text) { document.getElementById("chatInput").value = text; sendMessage(); }
 
     async function sendMessage() {
       const input = document.getElementById("chatInput");
@@ -638,7 +813,6 @@ for i in range(1, 4):
 
       allChats[activeChat].push({ role: "user", content: prompt });
       renderMessages();
-
       allChats[activeChat].push({ role: "assistant", content: "Vektor AI düşünüyor..." });
       renderMessages();
 
@@ -708,7 +882,6 @@ for i in range(1, 4):
       const resBox = document.getElementById("pythonResult");
       const dbgBox = document.getElementById("pythonDebug");
       dbgBox.innerHTML = "";
-
       const res = await fetch("/api/run-python", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
@@ -737,11 +910,9 @@ for i in range(1, 4):
         body: JSON.stringify({ code: lastFailedCode, error: lastCodeError })
       });
       const data = await res.json();
-      if (!res.ok) {
-        dbgBox.innerHTML = `<div class="error-box">${data.detail || "Hata oluştu"}</div>`;
-        return;
-      }
-      dbgBox.innerHTML = `<div class="info-box"><b>💡 Vektor AI Çözüm Önerisi:</b>\n\n${data.solution}</div>`;
+      dbgBox.innerHTML = res.ok
+        ? `<div class="info-box"><b>💡 Vektor AI Çözüm Önerisi:</b>\n\n${data.solution}</div>`
+        : `<div class="error-box">${data.detail || "Hata oluştu"}</div>`;
     }
 
     async function generateQuiz() {
@@ -751,7 +922,6 @@ for i in range(1, 4):
       const topic = (sel === "Özel Konu" && custom) ? custom : sel;
       const container = document.getElementById("quizContainer");
       container.innerHTML = `<div class="info-box">'${topic}' konusunda sorular hazırlanıyor...</div>`;
-
       const res = await fetch("/api/quiz", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
@@ -782,7 +952,6 @@ for i in range(1, 4):
       finishBtn.textContent = "📊 Testi Bitir ve Puanla";
       finishBtn.onclick = scoreQuiz;
       container.appendChild(finishBtn);
-
       const scoreDiv = document.createElement("div");
       scoreDiv.id = "quizScore";
       container.appendChild(scoreDiv);
