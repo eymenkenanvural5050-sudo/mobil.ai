@@ -40,6 +40,8 @@
     }
     .auth-tab.active { background: var(--bg-card); color: var(--text-main); }
     .auth-form { display: flex; flex-direction: column; gap: 10px; }
+    .remember-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+    .remember-row input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
     .or-line { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 12px; opacity: 0.7; }
     .or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--border-green); }
     .auth-error { font-size: 13px; color: #f87171; text-align: center; min-height: 16px; }
@@ -65,7 +67,8 @@
     .btn-primary:hover { background: var(--accent-light); }
     .btn-gold { background: rgba(250, 204, 21, 0.15); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; font-weight: 600; }
     .btn-gold:hover { background: rgba(250, 204, 21, 0.28); }
-    .btn-danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; font-weight: 600; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
     .btn-full { width: 100%; text-align: left; }
     .chat-item.active { background: rgba(34, 197, 94, 0.28); border-color: var(--accent-light); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
@@ -178,6 +181,14 @@
     .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 14px; }
     .stat-card .num { font-size: 24px; font-weight: 800; color: var(--accent-light); }
+    .admin-action-bar {
+      background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
+      padding: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    }
+    .warn-box {
+      background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.45);
+      color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    }
     table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; }
     table.admin-table th, table.admin-table td { padding: 10px; border-bottom: 1px solid var(--border-green); text-align: left; }
 
@@ -218,6 +229,10 @@
         <input id="authName" class="text-field" type="text" placeholder="Ad Soyad" style="display:none;" />
         <input id="authEmail" class="text-field" type="email" placeholder="E-posta / Gmail adresiniz" required />
         <input id="authPassword" class="text-field" type="password" placeholder="Şifre (en az 6 karakter)" required />
+        <label class="remember-row">
+          <input id="rememberMe" type="checkbox" checked />
+          <span>Beni hatırla</span>
+        </label>
         <div id="authError" class="auth-error"></div>
         <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:10px;">Giriş Yap</button>
       </form>
@@ -413,12 +428,23 @@ for i in range(1, 4):
       <section id="tab-admin" class="tab-content">
         <div class="scroll-pane">
           <h3>👑 Yönetici Paneli</h3>
+          <div id="dbStatusBox"></div>
+
           <div class="stat-row">
             <div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div>
             <div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div>
             <div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div>
           </div>
+
+          <div class="admin-action-bar">
+            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." style="flex:1; min-width:220px;" />
+            <button class="btn btn-gold" onclick="adminManualPlus(true)">⚡ Plus Ver</button>
+            <button class="btn btn-danger" onclick="adminManualPlus(false)">🚫 Plus Al</button>
+          </div>
+          <div id="adminActionMsg" style="font-size:13px;"></div>
+
           <div id="pendingReqsBox"></div>
+
           <div style="overflow-x:auto;">
             <table class="admin-table">
               <thead>
@@ -433,7 +459,7 @@ for i in range(1, 4):
   </div>
 
   <script>
-    let authToken = localStorage.getItem("vektor_token") || "";
+    let authToken = localStorage.getItem("vektor_token") || sessionStorage.getItem("vektor_token") || "";
     let currentUser = null;
     let authMode = "login";
     let appConfig = {};
@@ -448,6 +474,19 @@ for i in range(1, 4):
 
     function authHeaders(extra = {}) {
       return { ...extra, Authorization: "Bearer " + authToken };
+    }
+
+    function saveSession(token, email, remember) {
+      authToken = token;
+      localStorage.removeItem("vektor_token");
+      sessionStorage.removeItem("vektor_token");
+      if (remember) {
+        localStorage.setItem("vektor_token", token);
+        localStorage.setItem("vektor_saved_email", email);
+      } else {
+        sessionStorage.setItem("vektor_token", token);
+        localStorage.removeItem("vektor_saved_email");
+      }
     }
 
     function switchAuthMode(mode) {
@@ -466,9 +505,10 @@ for i in range(1, 4):
       const email = document.getElementById("authEmail").value.trim();
       const password = document.getElementById("authPassword").value;
       const name = document.getElementById("authName").value.trim();
+      const remember = document.getElementById("rememberMe").checked;
 
       const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-      const payload = authMode === "register" ? { name, email, password } : { email, password };
+      const payload = authMode === "register" ? { name, email, password, remember } : { email, password, remember };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -480,12 +520,16 @@ for i in range(1, 4):
         errEl.textContent = data.detail || "İşlem başarısız.";
         return;
       }
-      authToken = data.token;
-      localStorage.setItem("vektor_token", authToken);
+      saveSession(data.token, data.user.email, remember);
       enterApp(data.user);
     }
 
     async function initApp() {
+      const savedEmail = localStorage.getItem("vektor_saved_email");
+      if (savedEmail) {
+        document.getElementById("authEmail").value = savedEmail;
+      }
+
       const cfgRes = await fetch("/api/config");
       appConfig = await cfgRes.json();
 
@@ -502,6 +546,7 @@ for i in range(1, 4):
           return;
         } else {
           localStorage.removeItem("vektor_token");
+          sessionStorage.removeItem("vektor_token");
           authToken = "";
         }
       }
@@ -529,23 +574,24 @@ for i in range(1, 4):
     }
 
     async function handleGoogleCredential(response) {
+      const remember = document.getElementById("rememberMe").checked;
       const res = await fetch("/api/auth/google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential: response.credential })
+        body: JSON.stringify({ credential: response.credential, remember })
       });
       const data = await res.json();
       if (!res.ok) {
         document.getElementById("authError").textContent = data.detail || "Google girişi başarısız.";
         return;
       }
-      authToken = data.token;
-      localStorage.setItem("vektor_token", authToken);
+      saveSession(data.token, data.user.email, remember);
       enterApp(data.user);
     }
 
     function logout() {
       localStorage.removeItem("vektor_token");
+      sessionStorage.removeItem("vektor_token");
       authToken = "";
       currentUser = null;
       location.reload();
@@ -641,6 +687,11 @@ for i in range(1, 4):
       const res = await fetch("/api/admin/overview", { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
+
+      document.getElementById("dbStatusBox").innerHTML = data.db_connected
+        ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar silinmez.</div>`
+        : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında oluşturulan hesaplar sıfırlanabilir.</div>`;
+
       document.getElementById("statTotalUsers").textContent = data.total_users;
       document.getElementById("statPlusUsers").textContent = data.plus_users;
       document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
@@ -649,9 +700,12 @@ for i in range(1, 4):
       if (data.pending_requests.length > 0) {
         reqBox.innerHTML = `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` +
           data.pending_requests.map(r =>
-            `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
-              <button class="btn btn-primary" onclick="adminTogglePlus('${r.email}', true)">Onayla</button>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-gold" onclick="adminTogglePlus('${r.email}', true)">⚡ Plus Ver</button>
+                <button class="btn btn-danger" onclick="adminTogglePlus('${r.email}', false)">Reddet</button>
+              </div>
             </div>`
           ).join("") + `</div>`;
       } else {
@@ -666,21 +720,38 @@ for i in range(1, 4):
           <td>${u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart")}</td>
           <td>${u.daily_used}</td>
           <td>
-            ${u.is_admin ? "—" : (u.is_plus
-              ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">Plus Kapat</button>`
-              : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">Plus Ver</button>`
-            )}
+            <div style="display:flex; gap:6px;">
+              ${u.is_admin ? "—" : `
+                <button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>
+                <button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>
+              `}
+            </div>
           </td>
         </tr>
       `).join("");
     }
 
+    async function adminManualPlus(isPlus) {
+      const email = document.getElementById("adminTargetEmail").value.trim();
+      const msgEl = document.getElementById("adminActionMsg");
+      if (!email) {
+        msgEl.style.color = "#f87171";
+        msgEl.textContent = "Lütfen bir e-posta adresi yazın.";
+        return;
+      }
+      await adminTogglePlus(email, isPlus);
+    }
+
     async function adminTogglePlus(email, isPlus) {
-      await fetch("/api/admin/toggle-plus", {
+      const msgEl = document.getElementById("adminActionMsg");
+      const res = await fetch("/api/admin/toggle-plus", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ email, is_plus: isPlus })
       });
+      const data = await res.json();
+      msgEl.style.color = res.ok ? "#4ade80" : "#f87171";
+      msgEl.textContent = data.message || data.detail || "İşlem başarısız.";
       loadAdminPanel();
     }
 
