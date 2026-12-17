@@ -178,6 +178,7 @@
 
     /* Admin & Panes */
     .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+    .admin-header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 14px; }
     .stat-card .num { font-size: 24px; font-weight: 800; color: var(--accent-light); }
@@ -352,7 +353,7 @@
         <button class="tab-btn active" onclick="switchTab('chat', this)">💬 Sohbet</button>
         <button class="tab-btn" onclick="switchTab('python', this)">💻 Python</button>
         <button class="tab-btn" onclick="switchTab('quiz', this)">🏆 Quiz</button>
-        <button id="adminTabBtn" class="tab-btn" style="display:none;" onclick="switchTab('admin', this); loadAdminPanel();">👑 Yönetim</button>
+        <button id="adminTabBtn" class="tab-btn" style="display:none;" onclick="switchTab('admin', this)">👑 Yönetim</button>
       </div>
 
       <!-- 1. SEKME: SOHBET -->
@@ -427,7 +428,14 @@ for i in range(1, 4):
       <!-- 4. SEKME: ADMIN PANELİ -->
       <section id="tab-admin" class="tab-content">
         <div class="scroll-pane">
-          <h3>👑 Yönetici Paneli</h3>
+          <div class="admin-header-row">
+            <h3>👑 Yönetici Paneli</h3>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span id="adminLastUpdated" style="font-size:12px; color:var(--text-muted);"></span>
+              <button class="btn" onclick="loadAdminPanel()">🔄 Yenile</button>
+            </div>
+          </div>
+
           <div id="dbStatusBox"></div>
 
           <div class="stat-row">
@@ -459,7 +467,20 @@ for i in range(1, 4):
   </div>
 
   <script>
-    let authToken = localStorage.getItem("vektor_token") || sessionStorage.getItem("vektor_token") || "";
+    // Her sekme önce kendi sessionStorage token'ını kullanır (iki sekme birbirine karışmaz).
+    // Sekme ilk kez açılıyorsa localStorage'daki ("Beni hatırla") token'ı bu sekmeye kopyalar.
+    function loadTabToken() {
+      const tabTok = sessionStorage.getItem("vektor_token");
+      if (tabTok) return tabTok;
+      const savedTok = localStorage.getItem("vektor_token");
+      if (savedTok) {
+        sessionStorage.setItem("vektor_token", savedTok);
+        return savedTok;
+      }
+      return "";
+    }
+
+    let authToken = loadTabToken();
     let currentUser = null;
     let authMode = "login";
     let appConfig = {};
@@ -471,6 +492,7 @@ for i in range(1, 4):
     let mediaRecorder = null;
     let audioChunks = [];
     let isRecording = false;
+    let adminPollTimer = null;
 
     function authHeaders(extra = {}) {
       return { ...extra, Authorization: "Bearer " + authToken };
@@ -478,15 +500,22 @@ for i in range(1, 4):
 
     function saveSession(token, email, remember) {
       authToken = token;
-      localStorage.removeItem("vektor_token");
-      sessionStorage.removeItem("vektor_token");
+      // Bu sekme her zaman kendi token'ını sessionStorage'da saklar
+      sessionStorage.setItem("vektor_token", token);
       if (remember) {
         localStorage.setItem("vektor_token", token);
         localStorage.setItem("vektor_saved_email", email);
       } else {
-        sessionStorage.setItem("vektor_token", token);
+        localStorage.removeItem("vektor_token");
         localStorage.removeItem("vektor_saved_email");
       }
+    }
+
+    function clearTabSession() {
+      authToken = "";
+      sessionStorage.removeItem("vektor_token");
+      // Çıkış yapıldığında sadece bu sekmenin oturumunu değil, remember token'ı da temizle
+      localStorage.removeItem("vektor_token");
     }
 
     function switchAuthMode(mode) {
@@ -530,24 +559,32 @@ for i in range(1, 4):
         document.getElementById("authEmail").value = savedEmail;
       }
 
-      const cfgRes = await fetch("/api/config");
-      appConfig = await cfgRes.json();
-
-      if (appConfig.pricing) {
-        document.getElementById("priceMonthly").textContent = appConfig.pricing.monthly;
-        document.getElementById("priceYearly").textContent = appConfig.pricing.yearly;
+      try {
+        const cfgRes = await fetch("/api/config");
+        appConfig = await cfgRes.json();
+        if (appConfig.pricing) {
+          document.getElementById("priceMonthly").textContent = appConfig.pricing.monthly;
+          document.getElementById("priceYearly").textContent = appConfig.pricing.yearly;
+        }
+      } catch (e) {
+        console.warn("Config alınamadı:", e);
       }
 
       if (authToken) {
-        const meRes = await fetch("/api/me", { headers: authHeaders() });
-        if (meRes.ok) {
-          const data = await meRes.json();
-          enterApp(data.user);
-          return;
-        } else {
-          localStorage.removeItem("vektor_token");
-          sessionStorage.removeItem("vektor_token");
-          authToken = "";
+        try {
+          const meRes = await fetch("/api/me", { headers: authHeaders() });
+          if (meRes.ok) {
+            const data = await meRes.json();
+            enterApp(data.user);
+            return;
+          } else if (meRes.status === 401) {
+            // Sadece gerçek 401 (geçersiz/silinmiş oturum) geldiğinde çıkış yap
+            sessionStorage.removeItem("vektor_token");
+            localStorage.removeItem("vektor_token");
+            authToken = "";
+          }
+        } catch (e) {
+          console.warn("Geçici bağlantı hatası:", e);
         }
       }
 
@@ -590,9 +627,8 @@ for i in range(1, 4):
     }
 
     function logout() {
-      localStorage.removeItem("vektor_token");
-      sessionStorage.removeItem("vektor_token");
-      authToken = "";
+      stopAdminPolling();
+      clearTabSession();
       currentUser = null;
       location.reload();
     }
@@ -683,52 +719,72 @@ for i in range(1, 4):
       setTimeout(closePlusModal, 900);
     }
 
-    async function loadAdminPanel() {
-      const res = await fetch("/api/admin/overview", { headers: authHeaders() });
-      if (!res.ok) return;
-      const data = await res.json();
+    function startAdminPolling() {
+      stopAdminPolling();
+      loadAdminPanel();
+      adminPollTimer = setInterval(loadAdminPanel, 5000);
+    }
 
-      document.getElementById("dbStatusBox").innerHTML = data.db_connected
-        ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar silinmez.</div>`
-        : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında oluşturulan hesaplar sıfırlanabilir.</div>`;
-
-      document.getElementById("statTotalUsers").textContent = data.total_users;
-      document.getElementById("statPlusUsers").textContent = data.plus_users;
-      document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
-
-      const reqBox = document.getElementById("pendingReqsBox");
-      if (data.pending_requests.length > 0) {
-        reqBox.innerHTML = `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` +
-          data.pending_requests.map(r =>
-            `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-gold" onclick="adminTogglePlus('${r.email}', true)">⚡ Plus Ver</button>
-                <button class="btn btn-danger" onclick="adminTogglePlus('${r.email}', false)">Reddet</button>
-              </div>
-            </div>`
-          ).join("") + `</div>`;
-      } else {
-        reqBox.innerHTML = "";
+    function stopAdminPolling() {
+      if (adminPollTimer) {
+        clearInterval(adminPollTimer);
+        adminPollTimer = null;
       }
+    }
 
-      const body = document.getElementById("adminUsersBody");
-      body.innerHTML = data.users.map(u => `
-        <tr>
-          <td>${u.name}</td>
-          <td>${u.email}</td>
-          <td>${u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart")}</td>
-          <td>${u.daily_used}</td>
-          <td>
-            <div style="display:flex; gap:6px;">
-              ${u.is_admin ? "—" : `
-                <button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>
-                <button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>
-              `}
-            </div>
-          </td>
-        </tr>
-      `).join("");
+    async function loadAdminPanel() {
+      try {
+        const res = await fetch("/api/admin/overview", { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const nowStr = new Date().toLocaleTimeString("tr-TR");
+        document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${nowStr}`;
+
+        document.getElementById("dbStatusBox").innerHTML = data.db_connected
+          ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar silinmez.</div>`
+          : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında oluşturulan hesaplar sıfırlanabilir.</div>`;
+
+        document.getElementById("statTotalUsers").textContent = data.total_users;
+        document.getElementById("statPlusUsers").textContent = data.plus_users;
+        document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
+
+        const reqBox = document.getElementById("pendingReqsBox");
+        if (data.pending_requests.length > 0) {
+          reqBox.innerHTML = `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` +
+            data.pending_requests.map(r =>
+              `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
+                <div style="display:flex; gap:6px;">
+                  <button class="btn btn-gold" onclick="adminTogglePlus('${r.email}', true)">⚡ Plus Ver</button>
+                  <button class="btn btn-danger" onclick="adminTogglePlus('${r.email}', false)">Reddet</button>
+                </div>
+              </div>`
+            ).join("") + `</div>`;
+        } else {
+          reqBox.innerHTML = "";
+        }
+
+        const body = document.getElementById("adminUsersBody");
+        body.innerHTML = data.users.map(u => `
+          <tr>
+            <td>${u.name}</td>
+            <td>${u.email}</td>
+            <td>${u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart")}</td>
+            <td>${u.daily_used}</td>
+            <td>
+              <div style="display:flex; gap:6px;">
+                ${u.is_admin ? "—" : `
+                  <button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>
+                  <button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>
+                `}
+              </div>
+            </td>
+          </tr>
+        `).join("");
+      } catch (e) {
+        console.warn("Admin panel yenileme hatası:", e);
+      }
     }
 
     async function adminManualPlus(isPlus) {
@@ -839,6 +895,12 @@ for i in range(1, 4):
       document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById("tab-" + name).classList.add("active");
+
+      if (name === "admin") {
+        startAdminPolling();
+      } else {
+        stopAdminPolling();
+      }
     }
 
     function toggleAttachMenu() { document.getElementById("attachMenu").classList.toggle("open"); }
