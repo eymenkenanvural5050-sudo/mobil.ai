@@ -15,6 +15,7 @@
       --accent: #22c55e;
       --accent-light: #4ade80;
       --gold: #facc15;
+      --sky: #38bdf8;
       --text-main: #ecfdf5;
       --text-muted: #a7f3d0;
     }
@@ -74,13 +75,15 @@
     .btn-row { display: flex; gap: 8px; }
     .btn {
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
-      padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; transition: 0.2s;
+      padding: 8px 11px; border-radius: 10px; cursor: pointer; font-size: 12px; transition: 0.2s; white-space: nowrap;
     }
     .btn:hover { background: rgba(34, 197, 94, 0.22); }
     .btn-primary { background: var(--accent); color: #052e16; font-weight: 700; border: none; }
     .btn-primary:hover { background: var(--accent-light); }
     .btn-gold { background: rgba(250, 204, 21, 0.15); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; font-weight: 600; }
     .btn-gold:hover { background: rgba(250, 204, 21, 0.28); }
+    .btn-sky { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.55); color: #bae6fd; font-weight: 600; }
+    .btn-sky:hover { background: rgba(56, 189, 248, 0.28); }
     .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; font-weight: 600; }
     .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
     .btn-full { width: 100%; text-align: left; }
@@ -215,16 +218,19 @@
     .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
     .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 12px; }
     .stat-card .num { font-size: 22px; font-weight: 800; color: var(--accent-light); }
-    .admin-action-bar {
+    .admin-card {
       background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
-      padding: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
     }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+    .admin-action-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .warn-box {
       background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.45);
       color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 13px;
     }
-    table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 540px; }
-    table.admin-table th, table.admin-table td { padding: 10px; border-bottom: 1px solid var(--border-green); text-align: left; }
+    table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
+    table.admin-table th, table.admin-table td { padding: 10px 8px; border-bottom: 1px solid var(--border-green); text-align: left; vertical-align: middle; }
+    .row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 
     textarea.code-box {
       width: 100%; height: 190px; background: #04120b; color: #86efac; border: 1px solid var(--border-green);
@@ -236,7 +242,7 @@
     .quiz-card { background: var(--bg-card); border: 1px solid var(--border-green); padding: 14px; border-radius: 12px; }
     .quiz-card label { display: block; margin-top: 8px; cursor: pointer; font-size: 14px; }
     input.text-field, select.select-field {
-      background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
+      background: var(--bg-main); color: var(--text-main); border: 1px solid var(--border-green);
       padding: 10px 12px; border-radius: 8px; outline: none; width: 100%; font-size: 14px;
     }
 
@@ -264,7 +270,7 @@
 
       .pill-bar { gap: 3px; padding: 5px 6px; }
       .icon-btn, .send-btn { width: 32px; height: 32px; font-size: 16px; }
-      .pill-input { font-size: 16px; } /* iOS otomatik zoom engelleme */
+      .pill-input { font-size: 16px; }
       .pill-select { max-width: 96px; font-size: 12px; }
 
       input.text-field, select.select-field, textarea.code-box { font-size: 16px; }
@@ -511,22 +517,45 @@ for i in range(1, 4):
           <div class="stat-row">
             <div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div>
             <div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div>
+            <div class="stat-card"><div>Adminler</div><div id="statAdminUsers" class="num">0</div></div>
             <div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div>
           </div>
 
-          <div class="admin-action-bar">
-            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." style="flex:1; min-width:200px;" />
-            <button class="btn btn-gold" onclick="adminManualPlus(true)">⚡ Plus Ver</button>
-            <button class="btn btn-danger" onclick="adminManualPlus(false)">🚫 Plus Al</button>
+          <!-- HESAP EKLEME -->
+          <div class="admin-card">
+            <div style="font-weight:700; font-size:14px;">➕ Yeni Hesap Ekle</div>
+            <div class="admin-grid">
+              <input id="newAccName" class="text-field" type="text" placeholder="Ad Soyad" />
+              <input id="newAccEmail" class="text-field" type="email" placeholder="E-posta adresi" />
+              <input id="newAccPass" class="text-field" type="password" placeholder="Şifre (en az 6 karakter)" />
+            </div>
+            <div class="admin-action-bar">
+              <label class="remember-row"><input id="newAccPlus" type="checkbox" /> <span>⚡ Plus olsun</span></label>
+              <label class="remember-row" style="margin-left:10px;"><input id="newAccAdmin" type="checkbox" /> <span>👑 Admin olsun</span></label>
+              <button class="btn btn-primary" style="margin-left:auto;" onclick="adminCreateUser()">➕ Hesap Ekle</button>
+            </div>
           </div>
-          <div id="adminActionMsg" style="font-size:13px;"></div>
+
+          <!-- HIZLI E-POSTA İŞLEMLERİ -->
+          <div class="admin-card">
+            <div style="font-weight:700; font-size:14px;">⚡ E-posta ile Hızlı Yetki / Silme</div>
+            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." />
+            <div class="admin-action-bar">
+              <button class="btn btn-gold" onclick="adminManualAction('plus', true)">⚡ Plus Ver</button>
+              <button class="btn btn-danger" onclick="adminManualAction('plus', false)">🚫 Plus Al</button>
+              <button class="btn btn-sky" onclick="adminManualAction('admin', true)">👑 Adminlik Ver</button>
+              <button class="btn btn-danger" onclick="adminManualAction('admin', false)">⬇️ Adminlik Al</button>
+              <button class="btn btn-danger" onclick="adminManualAction('delete', false)">🗑️ Hesap Sil</button>
+            </div>
+            <div id="adminActionMsg" style="font-size:13px;"></div>
+          </div>
 
           <div id="pendingReqsBox"></div>
 
           <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
             <table class="admin-table">
               <thead>
-                <tr><th>Ad</th><th>E-posta</th><th>Plan</th><th>Günlük Mesaj</th><th>İşlem</th></tr>
+                <tr><th>Ad</th><th>E-posta</th><th>Yetki / Plan</th><th>Mesaj</th><th>İşlemler</th></tr>
               </thead>
               <tbody id="adminUsersBody"></tbody>
             </table>
@@ -812,21 +841,26 @@ for i in range(1, 4):
       }
     }
 
+    function setAdminMsg(text, ok = true) {
+      const el = document.getElementById("adminActionMsg");
+      el.style.color = ok ? "#4ade80" : "#f87171";
+      el.textContent = text;
+    }
+
     async function loadAdminPanel() {
       try {
         const res = await fetch("/api/admin/overview", { headers: authHeaders() });
         if (!res.ok) return;
         const data = await res.json();
 
-        const nowStr = new Date().toLocaleTimeString("tr-TR");
-        document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${nowStr}`;
-
+        document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${new Date().toLocaleTimeString("tr-TR")}`;
         document.getElementById("dbStatusBox").innerHTML = data.db_connected
           ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar silinmez.</div>`
           : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında oluşturulan hesaplar sıfırlanabilir.</div>`;
 
         document.getElementById("statTotalUsers").textContent = data.total_users;
         document.getElementById("statPlusUsers").textContent = data.plus_users;
+        document.getElementById("statAdminUsers").textContent = data.admin_users;
         document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
 
         const reqBox = document.getElementById("pendingReqsBox");
@@ -846,48 +880,101 @@ for i in range(1, 4):
         }
 
         const body = document.getElementById("adminUsersBody");
-        body.innerHTML = data.users.map(u => `
-          <tr>
-            <td>${u.name}</td>
-            <td>${u.email}</td>
-            <td>${u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart")}</td>
-            <td>${u.daily_used}</td>
-            <td>
-              <div style="display:flex; gap:6px;">
-                ${u.is_admin ? "—" : `
-                  <button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>
-                  <button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>
-                `}
-              </div>
-            </td>
-          </tr>
-        `).join("");
+        body.innerHTML = data.users.map(u => {
+          const isProtected = u.is_root_admin || (u.email.toLowerCase() === currentUser.email.toLowerCase());
+          const roleLabel = u.is_root_admin ? "👑 Ana Admin" : (u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart"));
+          return `
+            <tr>
+              <td>${u.name}</td>
+              <td>${u.email}</td>
+              <td>${roleLabel}</td>
+              <td>${u.daily_used}</td>
+              <td>
+                <div class="row-actions">
+                  ${u.is_plus
+                    ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>`
+                    : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>`
+                  }
+                  ${isProtected ? "" : (u.is_admin
+                    ? `<button class="btn btn-danger" onclick="adminToggleAdmin('${u.email}', false)">⬇️ Adminlik Al</button>`
+                    : `<button class="btn btn-sky" onclick="adminToggleAdmin('${u.email}', true)">👑 Adminlik Ver</button>`
+                  )}
+                  ${isProtected ? "" : `<button class="btn btn-danger" onclick="adminDeleteUser('${u.email}')">🗑️ Sil</button>`}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
       } catch (e) {
         console.warn("Admin panel yenileme hatası:", e);
       }
     }
 
-    async function adminManualPlus(isPlus) {
+    async function adminCreateUser() {
+      const name = document.getElementById("newAccName").value.trim();
+      const email = document.getElementById("newAccEmail").value.trim();
+      const password = document.getElementById("newAccPass").value;
+      const is_plus = document.getElementById("newAccPlus").checked;
+      const is_admin = document.getElementById("newAccAdmin").checked;
+
+      const res = await fetch("/api/admin/create-user", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ name, email, password, is_plus, is_admin })
+      });
+      const data = await res.json();
+      setAdminMsg(data.message || data.detail || "Hesap eklenemedi.", res.ok);
+      if (res.ok) {
+        document.getElementById("newAccName").value = "";
+        document.getElementById("newAccEmail").value = "";
+        document.getElementById("newAccPass").value = "";
+        document.getElementById("newAccPlus").checked = false;
+        document.getElementById("newAccAdmin").checked = false;
+        loadAdminPanel();
+      }
+    }
+
+    async function adminManualAction(type, flag) {
       const email = document.getElementById("adminTargetEmail").value.trim();
-      const msgEl = document.getElementById("adminActionMsg");
       if (!email) {
-        msgEl.style.color = "#f87171";
-        msgEl.textContent = "Lütfen bir e-posta adresi yazın.";
+        setAdminMsg("Lütfen bir e-posta adresi yazın.", false);
         return;
       }
-      await adminTogglePlus(email, isPlus);
+      if (type === "plus") await adminTogglePlus(email, flag);
+      else if (type === "admin") await adminToggleAdmin(email, flag);
+      else if (type === "delete") await adminDeleteUser(email);
     }
 
     async function adminTogglePlus(email, isPlus) {
-      const msgEl = document.getElementById("adminActionMsg");
       const res = await fetch("/api/admin/toggle-plus", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ email, is_plus: isPlus })
       });
       const data = await res.json();
-      msgEl.style.color = res.ok ? "#4ade80" : "#f87171";
-      msgEl.textContent = data.message || data.detail || "İşlem başarısız.";
+      setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok);
+      loadAdminPanel();
+    }
+
+    async function adminToggleAdmin(email, isAdmin) {
+      const res = await fetch("/api/admin/toggle-admin", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ email, is_admin: isAdmin })
+      });
+      const data = await res.json();
+      setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok);
+      loadAdminPanel();
+    }
+
+    async function adminDeleteUser(email) {
+      if (!confirm(`${email} hesabını ve tüm sohbetlerini kalıcı olarak silmek istiyor musunuz?`)) return;
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(email)}`, {
+        method: "DELETE",
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      setAdminMsg(data.message || data.detail || "Hesap silinemedi.", res.ok);
       loadAdminPanel();
     }
 
