@@ -5,3 +5,5 @@ groq
 python-dotenv
 gTTS
 pydantic
+google-auth
+requests
