@@ -4,16 +4,25 @@ import sys
 import re
 import time
 import json
+import hmac
 import base64
+import hashlib
 from io import BytesIO
-from datetime import datetime
+from datetime import datetime, date
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Header
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from groq import Groq
 import uvicorn
+
+try:
+    from google.oauth2 import id_token
+    from google.auth.transport import requests as google_requests
+    HAS_GOOGLE_AUTH = True
+except ImportError:
+    HAS_GOOGLE_AUTH = False
 
 try:
     from gtts import gTTS
@@ -22,53 +31,177 @@ except ImportError:
     HAS_GTTS = False
 
 load_dotenv()
+
+APP_NAME = "Vektor AI"
 api_key = os.getenv("GROQ_API_KEY")
 if not api_key:
-    raise RuntimeError("GROQ_API_KEY bulunamadı! .env veya ortam değişkenlerini kontrol et.")
+    raise RuntimeError("GROQ_API_KEY bulunamadı! .env veya Render ortam değişkenlerini kontrol et.")
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+SESSION_SECRET = os.getenv("SESSION_SECRET", hashlib.sha256(api_key.encode()).hexdigest())
+PLUS_CODES = {
+    c.strip().upper()
+    for c in os.getenv("PLUS_CODES", "VEKTOR-PLUS-2026").split(",")
+    if c.strip()
+}
+ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in os.getenv("ADMIN_EMAILS", "").split(",")
+    if e.strip()
+}
+FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "15"))
 
 client = Groq(api_key=api_key)
 
 CHATS_FILE = "user_chats.json"
+USERS_FILE = "users.json"
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 STT_MODEL = "whisper-large-v3-turbo"
 
 PERSONA_PROMPTS = {
-    "Genel Asistan": "Sen NovaLab adlı kişisel yapay zeka asistanısın. Türkçe, net ve samimi ama sert yanıtlar ver.",
-    "Matematik Hocası": "Sen sabırlı ama bir o kadar sinirli bir matematik öğretmenisin. Adım adım anlat.",
-    "Kodlama Rehberi": "Sen bir Python ve yazılım öğretmenisin. Kod örnekleri ver.",
-    "Siber Güvenlik Uzmanı": "Sen siber güvenlik uzmanısın. Güvenlik kurallarını öğret."
+    "Genel Asistan": f"Sen {APP_NAME} adlı profesyonel yapay zeka asistanısın. Türkçe, net, çözüm odaklı ve anlaşılır yanıtlar ver.",
+    "Matematik Hocası": "Sen sabırlı ama disiplinli bir matematik öğretmenisin. Adım adım, anlaşılır şekilde anlat.",
+    "Kodlama Rehberi": "Sen deneyimli bir Python ve yazılım öğretmenisin. Temiz kod örnekleri ver.",
+    "Siber Güvenlik Uzmanı": "Sen bir siber güvenlik uzmanısın. Güvenlik kurallarını ve iyi uygulamaları öğret."
 }
 
-app = FastAPI(title="NovaLab AI")
+app = FastAPI(title=APP_NAME)
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-def load_chats():
-    if os.path.exists(CHATS_FILE):
-        with open(CHATS_FILE, "r", encoding="utf-8") as f:
+# --- DOSYA YARDIMCILARI ---
+def load_json(path, default):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
             try:
                 data = json.load(f)
-                if isinstance(data, dict):
-                    if "default_user" in data:
-                        if "Sohbet 1" not in data:
-                            data["Sohbet 1"] = data.pop("default_user")
-                        else:
-                            data.pop("default_user")
-                        save_chats(data)
-                    if data:
-                        return data
+                if isinstance(data, type(default)):
+                    return data
             except Exception:
                 pass
-    default_data = {"Sohbet 1": []}
-    save_chats(default_data)
-    return default_data
+    return default
 
 
-def save_chats(data):
-    with open(CHATS_FILE, "w", encoding="utf-8") as f:
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
+
+
+def load_all_chats():
+    data = load_json(CHATS_FILE, {})
+    return data
+
+
+def get_user_chats(email: str):
+    all_data = load_all_chats()
+    if email not in all_data or not isinstance(all_data[email], dict):
+        all_data[email] = {"Sohbet 1": []}
+        save_json(CHATS_FILE, all_data)
+    elif not all_data[email]:
+        all_data[email] = {"Sohbet 1": []}
+        save_json(CHATS_FILE, all_data)
+    return all_data, all_data[email]
+
+
+def get_or_create_user(email: str, name: str, picture: str = ""):
+    users = load_json(USERS_FILE, {})
+    email = email.lower()
+    today = date.today().isoformat()
+
+    if email not in users:
+        users[email] = {
+            "email": email,
+            "name": name or email.split("@")[0],
+            "picture": picture,
+            "is_plus": email in ADMIN_EMAILS,
+            "daily_date": today,
+            "daily_used": 0,
+            "created_at": datetime.now().isoformat()
+        }
+    else:
+        users[email]["name"] = name or users[email].get("name", email.split("@")[0])
+        if picture:
+            users[email]["picture"] = picture
+        if email in ADMIN_EMAILS:
+            users[email]["is_plus"] = True
+        if users[email].get("daily_date") != today:
+            users[email]["daily_date"] = today
+            users[email]["daily_used"] = 0
+
+    save_json(USERS_FILE, users)
+    return users[email]
+
+
+def public_user_info(user: dict):
+    return {
+        "email": user["email"],
+        "name": user["name"],
+        "picture": user.get("picture", ""),
+        "is_plus": bool(user.get("is_plus", False)),
+        "daily_used": int(user.get("daily_used", 0)),
+        "daily_limit": None if user.get("is_plus") else FREE_DAILY_LIMIT
+    }
+
+
+def increment_daily_usage(email: str):
+    users = load_json(USERS_FILE, {})
+    today = date.today().isoformat()
+    if email in users:
+        if users[email].get("daily_date") != today:
+            users[email]["daily_date"] = today
+            users[email]["daily_used"] = 0
+        users[email]["daily_used"] += 1
+        save_json(USERS_FILE, users)
+        return users[email]
+    return None
+
+
+# --- OTURUM TOKEN (HMAC) ---
+def create_session_token(email: str) -> str:
+    payload = {
+        "email": email.lower(),
+        "exp": int(time.time()) + 60 * 60 * 24 * 30  # 30 gün
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    sig = hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def verify_session_token(token: str) -> str:
+    try:
+        raw, sig = token.split(".", 1)
+        expected = hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            raise ValueError("Geçersiz imza")
+        padding = "=" * (-len(raw) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(raw + padding).decode())
+        if payload.get("exp", 0) < time.time():
+            raise ValueError("Oturum süresi doldu")
+        return payload["email"]
+    except Exception:
+        raise HTTPException(status_code=401, detail="Geçersiz veya süresi dolmuş oturum. Lütfen tekrar giriş yapın.")
+
+
+def get_current_user(authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Giriş yapmanız gerekiyor.")
+    token = authorization.split(" ", 1)[1].strip()
+    email = verify_session_token(token)
+    users = load_json(USERS_FILE, {})
+    if email not in users:
+        raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı.")
+    # Günlük sayaç yenileme
+    return get_or_create_user(email, users[email].get("name", ""), users[email].get("picture", ""))
+
+
+def require_plus(user: dict):
+    if not user.get("is_plus"):
+        raise HTTPException(
+            status_code=403,
+            detail="Bu özellik Vektor Plus üyelerine özeldir. Sol menüden Plus kodunuzu girerek aktif edebilirsiniz."
+        )
 
 
 def text_to_speech_b64(text: str):
@@ -85,6 +218,15 @@ def text_to_speech_b64(text: str):
     return base64.b64encode(fp.read()).decode("utf-8")
 
 
+# --- MODELLER ---
+class GoogleAuthRequest(BaseModel):
+    credential: str
+
+
+class PlusCodeRequest(BaseModel):
+    code: str
+
+
 class CodeRequest(BaseModel):
     code: str
 
@@ -98,6 +240,7 @@ class QuizRequest(BaseModel):
     topic: str
 
 
+# --- SAYFA & KONFİG ---
 @app.get("/", response_class=HTMLResponse)
 def serve_home():
     index_path = os.path.join("static", "index.html")
@@ -107,43 +250,109 @@ def serve_home():
         return HTMLResponse(f.read())
 
 
+@app.get("/api/config")
+def get_config():
+    return {
+        "app_name": APP_NAME,
+        "google_client_id": GOOGLE_CLIENT_ID,
+        "has_gtts": HAS_GTTS,
+        "free_daily_limit": FREE_DAILY_LIMIT,
+        "demo_enabled": not bool(GOOGLE_CLIENT_ID)
+    }
+
+
+# --- KİMLİK DOĞRULAMA ---
+@app.post("/api/auth/google")
+def auth_google(req: GoogleAuthRequest):
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="GOOGLE_CLIENT_ID ortam değişkeni tanımlı değil.")
+    if not HAS_GOOGLE_AUTH:
+        raise HTTPException(status_code=500, detail="Sunucuda google-auth paketi yüklü değil.")
+    try:
+        idinfo = id_token.verify_oauth2_token(
+            req.credential,
+            google_requests.Request(),
+            GOOGLE_CLIENT_ID
+        )
+        email = idinfo.get("email")
+        if not email:
+            raise ValueError("Google hesabından e-posta alınamadı.")
+        name = idinfo.get("name", email.split("@")[0])
+        picture = idinfo.get("picture", "")
+        user = get_or_create_user(email, name, picture)
+        token = create_session_token(user["email"])
+        return {"token": token, "user": public_user_info(user)}
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Google doğrulama başarısız: {e}")
+
+
+@app.post("/api/auth/demo")
+def auth_demo():
+    if GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=403, detail="Google ile giriş aktif olduğu için test girişi kapalı.")
+    user = get_or_create_user("demo@vektor.local", "Demo Kullanıcı", "")
+    token = create_session_token(user["email"])
+    return {"token": token, "user": public_user_info(user)}
+
+
+@app.get("/api/me")
+def get_me(user: dict = Depends(get_current_user)):
+    return {"user": public_user_info(user)}
+
+
+@app.post("/api/plus/activate")
+def activate_plus(req: PlusCodeRequest, user: dict = Depends(get_current_user)):
+    code = req.code.strip().upper()
+    if code not in PLUS_CODES:
+        raise HTTPException(status_code=400, detail="Geçersiz Plus aktivasyon kodu.")
+    users = load_json(USERS_FILE, {})
+    users[user["email"]]["is_plus"] = True
+    save_json(USERS_FILE, users)
+    return {"message": "Tebrikler! Vektor Plus üyeliğiniz aktif edildi.", "user": public_user_info(users[user["email"]])}
+
+
+# --- SOHBETLER ---
 @app.get("/api/chats")
-def get_chats():
-    return {"chats": load_chats(), "has_gtts": HAS_GTTS}
+def get_chats(user: dict = Depends(get_current_user)):
+    _, user_chats = get_user_chats(user["email"])
+    return {"chats": user_chats, "has_gtts": HAS_GTTS, "user": public_user_info(user)}
 
 
 @app.post("/api/chats/new")
-def create_chat():
-    chats = load_chats()
+def create_chat(user: dict = Depends(get_current_user)):
+    all_data, user_chats = get_user_chats(user["email"])
     idx = 1
-    while f"Sohbet {idx}" in chats:
+    while f"Sohbet {idx}" in user_chats:
         idx += 1
     new_name = f"Sohbet {idx}"
-    chats[new_name] = []
-    save_chats(chats)
-    return {"new_chat": new_name, "chats": chats}
+    user_chats[new_name] = []
+    all_data[user["email"]] = user_chats
+    save_json(CHATS_FILE, all_data)
+    return {"new_chat": new_name, "chats": user_chats}
 
 
 @app.delete("/api/chats/{chat_name}")
-def delete_chat(chat_name: str):
-    chats = load_chats()
-    if chat_name not in chats:
-        raise HTTPException(status_code=404, detail="Sohbet bulunamadı")
-    if len(chats) > 1:
-        del chats[chat_name]
+def delete_chat(chat_name: str, user: dict = Depends(get_current_user)):
+    all_data, user_chats = get_user_chats(user["email"])
+    if chat_name not in user_chats:
+        raise HTTPException(status_code=404, detail="Sohbet bulunamadı.")
+    if len(user_chats) > 1:
+        del user_chats[chat_name]
     else:
-        chats[chat_name] = []
-    save_chats(chats)
-    return {"chats": chats, "active_chat": list(chats.keys())[0]}
+        user_chats[chat_name] = []
+    all_data[user["email"]] = user_chats
+    save_json(CHATS_FILE, all_data)
+    return {"chats": user_chats, "active_chat": list(user_chats.keys())[0]}
 
 
 @app.get("/api/chats/{chat_name}/export")
-def export_chat(chat_name: str):
-    chats = load_chats()
-    messages = chats.get(chat_name, [])
-    lines = [f"# {chat_name}", f"Tarih: {datetime.now().strftime('%d.%m.%Y %H:%M')}", ""]
+def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
+    require_plus(user)
+    _, user_chats = get_user_chats(user["email"])
+    messages = user_chats.get(chat_name, [])
+    lines = [f"# {APP_NAME} — {chat_name}", f"Tarih: {datetime.now().strftime('%d.%m.%Y %H:%M')}", ""]
     for m in messages:
-        role_label = "Kullanıcı" if m["role"] == "user" else "NovaLab"
+        role_label = user["name"] if m["role"] == "user" else APP_NAME
         lines.append(f"### {role_label}")
         lines.append(m["content"])
         if m.get("meta"):
@@ -158,8 +367,10 @@ def export_chat(chat_name: str):
     )
 
 
+# --- SES, SOHBET, PYTHON, QUIZ ---
 @app.post("/api/stt")
-async def speech_to_text(audio: UploadFile = File(...)):
+async def speech_to_text(audio: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    require_plus(user)
     try:
         audio_bytes = await audio.read()
         transcription = client.audio.transcriptions.create(
@@ -180,10 +391,21 @@ async def chat_endpoint(
     voice_reply: bool = Form(True),
     file: UploadFile | None = File(None),
     image: UploadFile | None = File(None),
+    user: dict = Depends(get_current_user),
 ):
-    chats = load_chats()
-    if chat_name not in chats:
-        chats[chat_name] = []
+    if not user.get("is_plus") and user.get("daily_used", 0) >= FREE_DAILY_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Günlük {FREE_DAILY_LIMIT} ücretsiz mesaj hakkınız doldu. Sınırsız kullanım için Vektor Plus'a geçin."
+        )
+
+    has_image = image is not None and bool(image.filename)
+    if has_image:
+        require_plus(user)
+
+    all_data, user_chats = get_user_chats(user["email"])
+    if chat_name not in user_chats:
+        user_chats[chat_name] = []
 
     display_parts = []
     file_context = ""
@@ -198,7 +420,7 @@ async def chat_endpoint(
 
     image_b64 = None
     image_mime = None
-    if image is not None and image.filename:
+    if has_image:
         img_bytes = await image.read()
         image_b64 = base64.b64encode(img_bytes).decode("utf-8")
         image_mime = image.content_type or "image/jpeg"
@@ -207,14 +429,14 @@ async def chat_endpoint(
     display_prompt = f"{' | '.join(display_parts)} — {prompt}" if display_parts else prompt
     llm_prompt = prompt + file_context
 
-    chats[chat_name].append({"role": "user", "content": display_prompt})
+    user_chats[chat_name].append({"role": "user", "content": display_prompt})
 
     try:
         start_time = time.time()
         sys_prompt = {"role": "system", "content": PERSONA_PROMPTS.get(persona, PERSONA_PROMPTS["Genel Asistan"])}
         history_msgs = [
             {"role": m["role"], "content": m["content"]}
-            for m in chats[chat_name][:-1]
+            for m in user_chats[chat_name][:-1]
         ]
 
         if image_b64:
@@ -240,24 +462,27 @@ async def chat_endpoint(
         elapsed = round(time.time() - start_time, 2)
         meta_text = f"⏱️ {elapsed}s | {active_model}"
 
-        chats[chat_name].append({"role": "assistant", "content": reply, "meta": meta_text})
-        save_chats(chats)
+        user_chats[chat_name].append({"role": "assistant", "content": reply, "meta": meta_text})
+        all_data[user["email"]] = user_chats
+        save_json(CHATS_FILE, all_data)
 
-        audio_b64 = text_to_speech_b64(reply) if voice_reply else None
+        updated_user = increment_daily_usage(user["email"]) or user
+        audio_b64 = text_to_speech_b64(reply) if (voice_reply and user.get("is_plus")) else None
 
         return {
             "user_display": display_prompt,
             "reply": reply,
             "meta": meta_text,
-            "audio_b64": audio_b64
+            "audio_b64": audio_b64,
+            "user": public_user_info(updated_user)
         }
     except Exception as e:
-        chats[chat_name].pop()
+        user_chats[chat_name].pop()
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/run-python")
-def run_python(req: CodeRequest):
+def run_python(req: CodeRequest, user: dict = Depends(get_current_user)):
     old_stdout = sys.stdout
     redirected_output = sys.stdout = io.StringIO()
     try:
@@ -270,7 +495,8 @@ def run_python(req: CodeRequest):
 
 
 @app.post("/api/debug-python")
-def debug_python(req: DebugRequest):
+def debug_python(req: DebugRequest, user: dict = Depends(get_current_user)):
+    require_plus(user)
     try:
         debug_prompt = (
             "Aşağıdaki Python kodunda hata alındı. Hatanın nedenini kısaca açıkla ve "
@@ -292,7 +518,8 @@ def debug_python(req: DebugRequest):
 
 
 @app.post("/api/quiz")
-def generate_quiz(req: QuizRequest):
+def generate_quiz(req: QuizRequest, user: dict = Depends(get_current_user)):
+    require_plus(user)
     try:
         quiz_prompt = (
             f"'{req.topic}' konusuyla ilgili Türkçe 5 adet çoktan seçmeli bilgi sorusu üret. "
