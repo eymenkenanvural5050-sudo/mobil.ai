@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaLab AI Asistan & Bilişim Lab</title>
+  <title>Vektor AI — Yapay Zeka ve Bilişim Platformu</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --bg-main: #071c12;
@@ -12,18 +13,38 @@
       --border-green: rgba(74, 222, 128, 0.35);
       --accent: #22c55e;
       --accent-light: #4ade80;
+      --gold: #facc15;
       --text-main: #ecfdf5;
       --text-muted: #a7f3d0;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: var(--bg-main); color: var(--text-main); display: flex; height: 100vh; overflow: hidden; }
+    body { background: var(--bg-main); color: var(--text-main); height: 100vh; overflow: hidden; }
+
+    /* Login Overlay */
+    .login-screen {
+      position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #05130c 70%);
+      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+    }
+    .login-card {
+      background: rgba(11, 38, 25, 0.92); border: 1px solid var(--border-green);
+      border-radius: 20px; padding: 36px 30px; max-width: 420px; width: 100%;
+      text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; gap: 16px; align-items: center;
+    }
+    .login-logo { font-size: 32px; font-weight: 800; letter-spacing: -0.5px; }
+    .login-sub { font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+    .login-hint { font-size: 12px; color: #fde68a; background: rgba(250, 204, 21, 0.1); border: 1px solid rgba(250, 204, 21, 0.35); padding: 10px 12px; border-radius: 10px; line-height: 1.45; }
+
+    /* App Layout */
+    .app-shell { display: none; height: 100vh; width: 100%; overflow: hidden; }
+    .app-shell.visible { display: flex; }
 
     /* Sidebar */
     .sidebar {
-      width: 270px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
-      display: flex; flex-direction: column; padding: 18px; gap: 14px; overflow-y: auto;
+      width: 280px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
+      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto;
     }
-    .brand { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .brand { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
     .divider { height: 1px; background: var(--border-green); }
     .btn-row { display: flex; gap: 8px; }
     .btn {
@@ -31,10 +52,33 @@
       padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; transition: 0.2s;
     }
     .btn:hover { background: rgba(34, 197, 94, 0.22); }
+    .btn-primary { background: var(--accent); color: #052e16; font-weight: 700; border: none; }
+    .btn-primary:hover { background: var(--accent-light); }
+    .btn-gold { background: rgba(250, 204, 21, 0.15); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; font-weight: 600; }
+    .btn-gold:hover { background: rgba(250, 204, 21, 0.28); }
     .btn-full { width: 100%; text-align: left; }
-    .chat-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
     .chat-item.active { background: rgba(34, 197, 94, 0.28); border-color: var(--accent-light); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+
+    /* Profile & Plan Box */
+    .user-card {
+      background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
+      padding: 10px; display: flex; align-items: center; gap: 10px;
+    }
+    .user-avatar {
+      width: 36px; height: 36px; border-radius: 50%; object-fit: cover;
+      background: var(--accent); color: #052e16; display: flex; align-items: center;
+      justify-content: center; font-weight: 700; flex-shrink: 0;
+    }
+    .user-info { flex: 1; min-width: 0; }
+    .user-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .plan-badge {
+      display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 99px; margin-top: 2px; font-weight: 600;
+    }
+    .plan-free { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .plan-plus { background: rgba(250, 204, 21, 0.22); color: var(--gold); }
+    .usage-text { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
     .model-box {
       background: rgba(16, 185, 129, 0.12); border: 1px solid var(--border-green);
       padding: 10px; border-radius: 10px; font-size: 12px; color: var(--text-muted); line-height: 1.5;
@@ -42,11 +86,11 @@
 
     /* Main Area */
     .main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    .header { padding: 18px 28px 10px; border-bottom: 1px solid var(--border-green); }
-    .header h1 { font-size: 24px; }
-    .header p { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+    .header { padding: 16px 28px 10px; border-bottom: 1px solid var(--border-green); display: flex; justify-content: space-between; align-items: center; }
+    .header h1 { font-size: 22px; }
+    .header p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
 
-    .tabs { display: flex; gap: 12px; padding: 10px 28px 0; border-bottom: 1px solid var(--border-green); }
+    .tabs { display: flex; gap: 12px; padding: 8px 28px 0; border-bottom: 1px solid var(--border-green); }
     .tab-btn {
       background: transparent; border: none; color: var(--text-muted); padding: 10px 14px;
       cursor: pointer; font-size: 15px; border-bottom: 2px solid transparent;
@@ -106,6 +150,19 @@
     }
     .attach-menu.open { display: flex; }
 
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
+      align-items: center; justify-content: center; z-index: 200; padding: 20px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-card {
+      background: var(--bg-sidebar); border: 1px solid rgba(250, 204, 21, 0.5);
+      border-radius: 18px; padding: 26px; max-width: 420px; width: 100%;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .plus-list { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text-muted); }
+
     /* Python & Quiz */
     .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
     textarea.code-box {
@@ -122,123 +179,178 @@
     .quiz-card label { display: block; margin-top: 6px; cursor: pointer; }
     input.text-field, select.select-field {
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
-      padding: 8px 12px; border-radius: 8px; outline: none;
+      padding: 8px 12px; border-radius: 8px; outline: none; width: 100%;
     }
 
     @media (max-width: 768px) {
-      body { flex-direction: column; }
-      .sidebar { width: 100%; height: auto; max-height: 32vh; }
+      .app-shell.visible { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; max-height: 36vh; }
     }
   </style>
 </head>
 <body>
 
-  <aside class="sidebar">
-    <div class="brand">⚡ NovaLab</div>
-    <div class="divider"></div>
-    <div class="toggle-row">
-      <span>🔊 Sesli Yanıt Oku</span>
-      <input type="checkbox" id="voiceToggle" checked />
-    </div>
-    <div class="divider"></div>
-    <div style="font-weight: 600;">💬 Sohbetler</div>
-    <div class="btn-row">
-      <button class="btn" style="flex:1" onclick="createChat()">➕ Yeni</button>
-      <button class="btn" style="flex:1" onclick="deleteActiveChat()">🗑️ Sil</button>
-    </div>
-    <div id="chatList"></div>
-    <button class="btn btn-full" onclick="exportActiveChat()">📥 Sohbeti İndir (.md)</button>
-    <div class="divider"></div>
-    <div class="model-box">
-      🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>
-      👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>
-      🎙️ <b>Ses:</b> whisper-large-v3-turbo
-    </div>
-  </aside>
-
-  <main class="main">
-    <div class="header">
-      <h1>NovaLab AI Asistan &amp; Bilişim Lab</h1>
-      <p>Kişisel Yapay Zeka ve Geliştirme Platformu</p>
-    </div>
-
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('chat', this)">💬 Sohbet</button>
-      <button class="tab-btn" onclick="switchTab('python', this)">💻 Python</button>
-      <button class="tab-btn" onclick="switchTab('quiz', this)">🏆 Quiz</button>
-    </div>
-
-    <!-- 1. SEKME: SOHBET -->
-    <section id="tab-chat" class="tab-content active">
-      <div id="chatMessages" class="chat-messages"></div>
-
-      <div class="quick-row">
-        <button class="btn" onclick="sendQuick('Python programlama dili nedir, nerelerde kullanılır?')">🐍 Python Nedir?</button>
-        <button class="btn" onclick="sendQuick('Bana günlük hayattan basit ve eğlenceli bir algoritma örneği ver.')">🤖 Algoritma Örneği</button>
-        <button class="btn" onclick="sendQuick('Güçlü şifre oluşturmak için 3 önemli ipucu ver.')">🔐 Güvenlik İpucu</button>
+  <!-- GİRİŞ EKRANI -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="login-logo">⚡ Vektor AI</div>
+      <div class="login-sub">
+        Kişisel yapay zeka asistanınız, Python laboratuvarınız ve dinamik quiz platformunuz. Devam etmek için Google hesabınızla giriş yapın.
       </div>
+      <div id="googleBtnContainer"></div>
+      <div id="loginNotice" class="login-hint" style="display:none;"></div>
+      <button id="demoLoginBtn" class="btn btn-primary" style="display:none; width:100%;" onclick="demoLogin()">
+        Test Girişi ile Devam Et
+      </button>
+    </div>
+  </div>
 
-      <div id="attachBadges" class="badges"></div>
+  <!-- PLUS MODAL -->
+  <div id="plusModal" class="modal-bg">
+    <div class="modal-card">
+      <h3>⚡ Vektor Plus'a Geç</h3>
+      <ul class="plus-list">
+        <li>✅ Sınırsız günlük mesaj hakkı</li>
+        <li>✅ Fotoğraf analizi (qwen3.8-27b)</li>
+        <li>✅ Sesli konuşma &amp; sesli yanıt okuma</li>
+        <li>✅ AI destekli Python hata ayıklama</li>
+        <li>✅ Dinamik AI quiz üretici &amp; .md dışa aktarma</li>
+      </ul>
+      <input id="plusCodeInput" class="text-field" type="text" placeholder="Plus aktivasyon kodunu girin..." />
+      <div id="plusMsg" style="font-size:13px;"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" style="flex:1" onclick="activatePlus()">Aktif Et</button>
+        <button class="btn" onclick="closePlusModal()">Kapat</button>
+      </div>
+    </div>
+  </div>
 
-      <div class="pill-bar-wrap">
-        <div id="attachMenu" class="attach-menu">
-          <label style="font-size:13px;">🖼️ Fotoğraf Ekle: <input type="file" id="imageInput" accept=".png,.jpg,.jpeg,.webp" onchange="updateBadges()" /></label>
-          <label style="font-size:13px;">📎 Dosya Ekle (.py, .txt, .csv): <input type="file" id="fileInput" accept=".py,.txt,.csv" onchange="updateBadges()" /></label>
-          <button class="btn" onclick="clearAttachments()">Ekleri Temizle</button>
-        </div>
+  <!-- UYGULAMA ARAYÜZÜ -->
+  <div id="appShell" class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">⚡ Vektor AI</div>
 
-        <div class="pill-bar">
-          <button class="icon-btn" title="Dosya / Fotoğraf Ekle" onclick="toggleAttachMenu()">➕</button>
-          <input id="chatInput" class="pill-input" type="text" placeholder="Ek soru sorun..." onkeydown="if(event.key==='Enter') sendMessage()" />
-          <select id="personaSelect" class="pill-select">
-            <option value="Genel Asistan">Genel Asistan</option>
-            <option value="Matematik Hocası">Matematik Hocası</option>
-            <option value="Kodlama Rehberi">Kodlama Rehberi</option>
-            <option value="Siber Güvenlik Uzmanı">Siber Güvenlik Uzmanı</option>
-          </select>
-          <button id="micBtn" class="icon-btn" title="Sesli Sor" onclick="toggleRecording()">🎙️</button>
-          <button id="sendBtn" class="send-btn" title="Gönder" onclick="sendMessage()">➤</button>
+      <div class="user-card">
+        <div id="userAvatar" class="user-avatar">U</div>
+        <div class="user-info">
+          <div id="userName" class="user-name">Kullanıcı</div>
+          <span id="userPlanBadge" class="plan-badge plan-free">Standart</span>
+          <div id="userUsage" class="usage-text">0 / 15 mesaj</div>
         </div>
       </div>
-    </section>
 
-    <!-- 2. SEKME: PYTHON -->
-    <section id="tab-python" class="tab-content">
-      <div class="scroll-pane">
-        <h3>💻 Canlı Python Kod Derleyicisi</h3>
-        <textarea id="codeEditor" class="code-box">print("Merhaba NovaLab!")
+      <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal()">⚡ Plus Kodu Gir / Yükselt</button>
+
+      <div class="divider"></div>
+      <div class="toggle-row">
+        <span>🔊 Sesli Yanıt Oku</span>
+        <input type="checkbox" id="voiceToggle" checked />
+      </div>
+      <div class="divider"></div>
+      <div style="font-weight: 600;">💬 Sohbetler</div>
+      <div class="btn-row">
+        <button class="btn" style="flex:1" onclick="createChat()">➕ Yeni</button>
+        <button class="btn" style="flex:1" onclick="deleteActiveChat()">🗑️ Sil</button>
+      </div>
+      <div id="chatList"></div>
+      <button class="btn btn-full" onclick="exportActiveChat()">📥 Sohbeti İndir (.md) <span id="exportLock"></span></button>
+      <div class="divider"></div>
+      <div class="model-box">
+        🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>
+        👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>
+        🎙️ <b>Ses:</b> whisper-large-v3-turbo
+      </div>
+      <button class="btn btn-full" onclick="logout()">🚪 Çıkış Yap</button>
+    </aside>
+
+    <main class="main">
+      <div class="header">
+        <div>
+          <h1>Vektor AI Asistan &amp; Bilişim Lab</h1>
+          <p>Akıllı Çalışma, Kodlama ve Öğrenme Platformu</p>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('chat', this)">💬 Sohbet</button>
+        <button class="tab-btn" onclick="switchTab('python', this)">💻 Python</button>
+        <button class="tab-btn" onclick="switchTab('quiz', this)">🏆 Quiz</button>
+      </div>
+
+      <!-- 1. SEKME: SOHBET -->
+      <section id="tab-chat" class="tab-content active">
+        <div id="chatMessages" class="chat-messages"></div>
+
+        <div class="quick-row">
+          <button class="btn" onclick="sendQuick('Python programlama dili nedir, nerelerde kullanılır?')">🐍 Python Nedir?</button>
+          <button class="btn" onclick="sendQuick('Bana günlük hayattan basit ve eğlenceli bir algoritma örneği ver.')">🤖 Algoritma Örneği</button>
+          <button class="btn" onclick="sendQuick('Güçlü şifre oluşturmak için 3 önemli ipucu ver.')">🔐 Güvenlik İpucu</button>
+        </div>
+
+        <div id="attachBadges" class="badges"></div>
+
+        <div class="pill-bar-wrap">
+          <div id="attachMenu" class="attach-menu">
+            <label style="font-size:13px;">🖼️ Fotoğraf Ekle (Plus): <input type="file" id="imageInput" accept=".png,.jpg,.jpeg,.webp" onchange="updateBadges()" /></label>
+            <label style="font-size:13px;">📎 Dosya Ekle (.py, .txt, .csv): <input type="file" id="fileInput" accept=".py,.txt,.csv" onchange="updateBadges()" /></label>
+            <button class="btn" onclick="clearAttachments()">Ekleri Temizle</button>
+          </div>
+
+          <div class="pill-bar">
+            <button class="icon-btn" title="Dosya / Fotoğraf Ekle" onclick="toggleAttachMenu()">➕</button>
+            <input id="chatInput" class="pill-input" type="text" placeholder="Vektor AI'a bir soru sorun..." onkeydown="if(event.key==='Enter') sendMessage()" />
+            <select id="personaSelect" class="pill-select">
+              <option value="Genel Asistan">Genel Asistan</option>
+              <option value="Matematik Hocası">Matematik Hocası</option>
+              <option value="Kodlama Rehberi">Kodlama Rehberi</option>
+              <option value="Siber Güvenlik Uzmanı">Siber Güvenlik Uzmanı</option>
+            </select>
+            <button id="micBtn" class="icon-btn" title="Sesli Sor (Plus)" onclick="toggleRecording()">🎙️</button>
+            <button id="sendBtn" class="send-btn" title="Gönder" onclick="sendMessage()">➤</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SEKME: PYTHON -->
+      <section id="tab-python" class="tab-content">
+        <div class="scroll-pane">
+          <h3>💻 Canlı Python Kod Derleyicisi</h3>
+          <textarea id="codeEditor" class="code-box">print("Merhaba Vektor AI!")
 for i in range(1, 4):
     print(f"Bilişim Adım: {i}")</textarea>
-        <div>
-          <button class="btn" onclick="runPython()">▶️ Kodu Çalıştır</button>
+          <div>
+            <button class="btn btn-primary" onclick="runPython()">▶️ Kodu Çalıştır</button>
+          </div>
+          <div id="pythonResult"></div>
+          <div id="pythonDebug"></div>
         </div>
-        <div id="pythonResult"></div>
-        <div id="pythonDebug"></div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 3. SEKME: QUIZ -->
-    <section id="tab-quiz" class="tab-content">
-      <div class="scroll-pane">
-        <h3>🏆 Dinamik AI Bilişim Yarışması</h3>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-          <select id="quizTopic" class="select-field" onchange="document.getElementById('customTopic').style.display = this.value==='Özel Konu' ? 'inline-block' : 'none'">
-            <option>Python Döngüler</option>
-            <option>Siber Güvenlik</option>
-            <option>Temel Donanım</option>
-            <option>Algoritmalar</option>
-            <option>Veri Yapıları</option>
-            <option>Özel Konu</option>
-          </select>
-          <input id="customTopic" class="text-field" type="text" placeholder="Konuyu yazın..." style="display:none;" />
-          <button class="btn" onclick="generateQuiz()">🎯 5 Soruluk Quiz Üret</button>
+      <!-- 3. SEKME: QUIZ -->
+      <section id="tab-quiz" class="tab-content">
+        <div class="scroll-pane">
+          <h3>🏆 Dinamik AI Bilişim Yarışması <span style="font-size:12px; color:#facc15;">(Plus)</span></h3>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <select id="quizTopic" class="select-field" style="width:auto;" onchange="document.getElementById('customTopic').style.display = this.value==='Özel Konu' ? 'inline-block' : 'none'">
+              <option>Python Döngüler</option>
+              <option>Siber Güvenlik</option>
+              <option>Temel Donanım</option>
+              <option>Algoritmalar</option>
+              <option>Veri Yapıları</option>
+              <option>Özel Konu</option>
+            </select>
+            <input id="customTopic" class="text-field" type="text" placeholder="Konuyu yazın..." style="display:none; width:220px;" />
+            <button class="btn btn-primary" onclick="generateQuiz()">🎯 5 Soruluk Quiz Üret</button>
+          </div>
+          <div id="quizContainer" style="display:flex; flex-direction:column; gap:12px;"></div>
         </div>
-        <div id="quizContainer" style="display:flex; flex-direction:column; gap:12px;"></div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <script>
+    let authToken = localStorage.getItem("vektor_token") || "";
+    let currentUser = null;
     let allChats = {};
     let activeChat = "";
     let lastFailedCode = "";
@@ -248,10 +360,155 @@ for i in range(1, 4):
     let audioChunks = [];
     let isRecording = false;
 
+    function authHeaders(extra = {}) {
+      return { ...extra, Authorization: "Bearer " + authToken };
+    }
+
+    async function initApp() {
+      const cfgRes = await fetch("/api/config");
+      const cfg = await cfgRes.json();
+
+      if (authToken) {
+        const meRes = await fetch("/api/me", { headers: authHeaders() });
+        if (meRes.ok) {
+          const data = await meRes.json();
+          enterApp(data.user);
+          return;
+        } else {
+          localStorage.removeItem("vektor_token");
+          authToken = "";
+        }
+      }
+
+      document.getElementById("loginScreen").style.display = "flex";
+      if (cfg.google_client_id) {
+        const tryInitGoogle = () => {
+          if (window.google && google.accounts && google.accounts.id) {
+            google.accounts.id.initialize({
+              client_id: cfg.google_client_id,
+              callback: handleGoogleCredential
+            });
+            google.accounts.id.renderButton(
+              document.getElementById("googleBtnContainer"),
+              { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" }
+            );
+          } else {
+            setTimeout(tryInitGoogle, 200);
+          }
+        };
+        tryInitGoogle();
+      } else {
+        const notice = document.getElementById("loginNotice");
+        notice.style.display = "block";
+        notice.textContent = "GOOGLE_CLIENT_ID henüz ayarlanmadığı için test girişi aktif. Render/env içine eklediğinizde Google butonu otomatik görünür.";
+        document.getElementById("demoLoginBtn").style.display = "block";
+      }
+    }
+
+    async function handleGoogleCredential(response) {
+      const res = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: response.credential })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Google girişi başarısız.");
+        return;
+      }
+      authToken = data.token;
+      localStorage.setItem("vektor_token", authToken);
+      enterApp(data.user);
+    }
+
+    async function demoLogin() {
+      const res = await fetch("/api/auth/demo", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Test girişi kapalı.");
+        return;
+      }
+      authToken = data.token;
+      localStorage.setItem("vektor_token", authToken);
+      enterApp(data.user);
+    }
+
+    function logout() {
+      localStorage.removeItem("vektor_token");
+      authToken = "";
+      currentUser = null;
+      location.reload();
+    }
+
+    function updateUserUI(user) {
+      currentUser = user;
+      document.getElementById("userName").textContent = user.name;
+      const avatar = document.getElementById("userAvatar");
+      if (user.picture) {
+        avatar.innerHTML = `<img src="${user.picture}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`;
+      } else {
+        avatar.textContent = (user.name || "U")[0].toUpperCase();
+      }
+      const badge = document.getElementById("userPlanBadge");
+      const usage = document.getElementById("userUsage");
+      const upgradeBtn = document.getElementById("upgradeBtn");
+      const exportLock = document.getElementById("exportLock");
+      if (user.is_plus) {
+        badge.textContent = "⚡ Vektor Plus";
+        badge.className = "plan-badge plan-plus";
+        usage.textContent = "Sınırsız mesaj aktif";
+        upgradeBtn.style.display = "none";
+        exportLock.textContent = "";
+      } else {
+        badge.textContent = "Standart";
+        badge.className = "plan-badge plan-free";
+        usage.textContent = `${user.daily_used} / ${user.daily_limit} günlük mesaj`;
+        upgradeBtn.style.display = "block";
+        exportLock.textContent = "🔒";
+      }
+    }
+
+    async function enterApp(user) {
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("appShell").classList.add("visible");
+      updateUserUI(user);
+      await loadChats();
+    }
+
+    function openPlusModal() {
+      document.getElementById("plusMsg").textContent = "";
+      document.getElementById("plusModal").classList.add("open");
+    }
+
+    function closePlusModal() {
+      document.getElementById("plusModal").classList.remove("open");
+    }
+
+    async function activatePlus() {
+      const code = document.getElementById("plusCodeInput").value.trim();
+      const msg = document.getElementById("plusMsg");
+      const res = await fetch("/api/plus/activate", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.style.color = "#f87171";
+        msg.textContent = data.detail || "Hatalı kod.";
+        return;
+      }
+      msg.style.color = "#4ade80";
+      msg.textContent = data.message;
+      updateUserUI(data.user);
+      setTimeout(closePlusModal, 900);
+    }
+
     async function loadChats() {
-      const res = await fetch("/api/chats");
+      const res = await fetch("/api/chats", { headers: authHeaders() });
       const data = await res.json();
       allChats = data.chats;
+      if (data.user) updateUserUI(data.user);
       if (!activeChat || !allChats[activeChat]) {
         activeChat = Object.keys(allChats)[0];
       }
@@ -290,7 +547,7 @@ for i in range(1, 4):
     }
 
     async function createChat() {
-      const res = await fetch("/api/chats/new", { method: "POST" });
+      const res = await fetch("/api/chats/new", { method: "POST", headers: authHeaders() });
       const data = await res.json();
       allChats = data.chats;
       activeChat = data.new_chat;
@@ -299,7 +556,31 @@ for i in range(1, 4):
     }
 
     async function deleteActiveChat() {
-      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, { method: "DELETE" }); const data = await res.json(); allChats = data.chats; activeChat = data.active_chat; renderSidebar(); renderMessages(); }  function exportActiveChat() { window.location.href = `/api/chats/${encodeURIComponent(activeChat)}/export`;
+      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, {
+        method: "DELETE", headers: authHeaders()
+      });
+      const data = await res.json();
+      allChats = data.chats;
+      activeChat = data.active_chat;
+      renderSidebar();
+      renderMessages();
+    }
+
+    async function exportActiveChat() {
+      if (!currentUser?.is_plus) { openPlusModal(); return; }
+      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}/export`, { headers: authHeaders() });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.detail || "İndirme başarısız.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = activeChat.toLowerCase().replace(/\s+/g, "_") + ".md";
+      a.click();
+      URL.revokeObjectURL(url);
     }
 
     function switchTab(name, btn) {
@@ -339,13 +620,15 @@ for i in range(1, 4):
       const prompt = input.value.trim();
       if (!prompt) return;
 
+      const img = document.getElementById("imageInput").files[0];
+      if (img && !currentUser?.is_plus) { openPlusModal(); return; }
+
       const formData = new FormData();
       formData.append("chat_name", activeChat);
       formData.append("prompt", prompt);
       formData.append("persona", document.getElementById("personaSelect").value);
       formData.append("voice_reply", document.getElementById("voiceToggle").checked);
 
-      const img = document.getElementById("imageInput").files[0];
       const file = document.getElementById("fileInput").files[0];
       if (img) formData.append("image", img);
       if (file) formData.append("file", file);
@@ -356,35 +639,38 @@ for i in range(1, 4):
       allChats[activeChat].push({ role: "user", content: prompt });
       renderMessages();
 
-      const loadingMsg = { role: "assistant", content: "NovaLab düşünüyor..." };
-      allChats[activeChat].push(loadingMsg);
+      allChats[activeChat].push({ role: "assistant", content: "Vektor AI düşünüyor..." });
       renderMessages();
 
       try {
-        const res = await fetch("/api/chat", { method: "POST", body: formData });
+        const res = await fetch("/api/chat", { method: "POST", headers: authHeaders(), body: formData });
         const data = await res.json();
         allChats[activeChat].pop();
         allChats[activeChat].pop();
 
-        if (!res.ok) throw new Error(data.detail || "Sunucu hatası");
+        if (!res.ok) {
+          if (res.status === 403 || res.status === 429) openPlusModal();
+          throw new Error(data.detail || "Sunucu hatası");
+        }
 
         allChats[activeChat].push({ role: "user", content: data.user_display });
         allChats[activeChat].push({ role: "assistant", content: data.reply, meta: data.meta });
         renderMessages();
         clearAttachments();
+        if (data.user) updateUserUI(data.user);
 
         if (data.audio_b64) {
           const audio = new Audio("data:audio/mp3;base64," + data.audio_b64);
           audio.play().catch(() => {});
         }
       } catch (err) {
-        allChats[activeChat].pop();
-        allChats[activeChat].push({ role: "assistant", content: "❌ Hata: " + err.message });
+        allChats[activeChat].push({ role: "assistant", content: "❌ " + err.message });
         renderMessages();
       }
     }
 
     async function toggleRecording() {
+      if (!currentUser?.is_plus) { openPlusModal(); return; }
       const btn = document.getElementById("micBtn");
       if (!isRecording) {
         try {
@@ -397,7 +683,7 @@ for i in range(1, 4):
             const blob = new Blob(audioChunks, { type: "audio/webm" });
             const fd = new FormData();
             fd.append("audio", blob, "ses.webm");
-            const res = await fetch("/api/stt", { method: "POST", body: fd });
+            const res = await fetch("/api/stt", { method: "POST", headers: authHeaders(), body: fd });
             const data = await res.json();
             if (data.text) {
               document.getElementById("chatInput").value = data.text;
@@ -425,7 +711,7 @@ for i in range(1, 4):
 
       const res = await fetch("/api/run-python", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ code })
       });
       const data = await res.json();
@@ -436,24 +722,30 @@ for i in range(1, 4):
         lastCodeError = data.error;
         resBox.innerHTML = `
           <div class="error-box">❌ Hata: ${data.error}</div>
-          <button class="btn" style="margin-top:8px;" onclick="debugPython()">🤖 Hatayı NovaLab'a Sor</button>
+          <button class="btn btn-gold" style="margin-top:8px;" onclick="debugPython()">🤖 Hatayı Vektor AI'a Sor (Plus)</button>
         `;
       }
     }
 
     async function debugPython() {
+      if (!currentUser?.is_plus) { openPlusModal(); return; }
       const dbgBox = document.getElementById("pythonDebug");
-      dbgBox.innerHTML = `<div class="info-box">NovaLab hatayı inceliyor...</div>`;
+      dbgBox.innerHTML = `<div class="info-box">Vektor AI hatayı inceliyor...</div>`;
       const res = await fetch("/api/debug-python", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ code: lastFailedCode, error: lastCodeError })
       });
       const data = await res.json();
-      dbgBox.innerHTML = `<div class="info-box"><b>💡 NovaLab Çözüm Önerisi:</b>\n\n${data.solution}</div>`;
+      if (!res.ok) {
+        dbgBox.innerHTML = `<div class="error-box">${data.detail || "Hata oluştu"}</div>`;
+        return;
+      }
+      dbgBox.innerHTML = `<div class="info-box"><b>💡 Vektor AI Çözüm Önerisi:</b>\n\n${data.solution}</div>`;
     }
 
     async function generateQuiz() {
+      if (!currentUser?.is_plus) { openPlusModal(); return; }
       const sel = document.getElementById("quizTopic").value;
       const custom = document.getElementById("customTopic").value.trim();
       const topic = (sel === "Özel Konu" && custom) ? custom : sel;
@@ -462,10 +754,14 @@ for i in range(1, 4):
 
       const res = await fetch("/api/quiz", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ topic })
       });
       const data = await res.json();
+      if (!res.ok) {
+        container.innerHTML = `<div class="error-box">${data.detail || "Quiz üretilemedi."}</div>`;
+        return;
+      }
       currentQuiz = data.questions || [];
       renderQuiz();
     }
@@ -476,13 +772,13 @@ for i in range(1, 4):
       currentQuiz.forEach((q, idx) => {
         const card = document.createElement("div");
         card.className = "quiz-card";
-        card.innerHTML = `<b>${idx + 1}.${q.question}</b>` +
+        card.innerHTML = `<b>${idx + 1}. ${q.question}</b>` +
           q.options.map(opt => `<label><input type="radio" name="q_${idx}" value="${opt}"> ${opt}</label>`).join("") +
           `<div id="q_res_${idx}" style="margin-top:8px; font-size:13px;"></div>`;
         container.appendChild(card);
       });
       const finishBtn = document.createElement("button");
-      finishBtn.className = "btn";
+      finishBtn.className = "btn btn-primary";
       finishBtn.textContent = "📊 Testi Bitir ve Puanla";
       finishBtn.onclick = scoreQuiz;
       container.appendChild(finishBtn);
@@ -495,7 +791,8 @@ for i in range(1, 4):
     function scoreQuiz() {
       let score = 0;
       currentQuiz.forEach((q, idx) => {
-        const chosen = document.querySelector(`input[name="q_${idx}"]:checked`); const resEl = document.getElementById(`q_res_${idx}`);
+        const chosen = document.querySelector(`input[name="q_${idx}"]:checked`);
+        const resEl = document.getElementById(`q_res_${idx}`);
         if (chosen && chosen.value === q.answer) {
           score++;
           resEl.textContent = "✅ Doğru!";
@@ -506,10 +803,10 @@ for i in range(1, 4):
         }
       });
       const pct = Math.round((score / currentQuiz.length) * 100);
-      document.getElementById("quizScore").innerHTML = `<div class="info-box"><b>Toplam Puan:</b> ${score} / ${currentQuiz.length} (\%${pct} Başarı)</div>`;
+      document.getElementById("quizScore").innerHTML = `<div class="info-box"><b>Toplam Puan:</b> ${score} / ${currentQuiz.length} (%${pct} Başarı)</div>`;
     }
 
-    loadChats();
+    initApp();
   </script>
 </body>
 </html>
