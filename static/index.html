@@ -2,7 +2,8 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#071c12" />
   <title>Vektor AI — Yapay Zeka ve Bilişim Platformu</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -17,17 +18,17 @@
       --text-main: #ecfdf5;
       --text-muted: #a7f3d0;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: var(--bg-main); color: var(--text-main); height: 100vh; overflow: hidden; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg-main); color: var(--text-main); height: 100vh; height: 100dvh; overflow: hidden; }
 
     /* Login Overlay */
     .login-screen {
       position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #05130c 70%);
-      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px; overflow-y: auto;
+      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; overflow-y: auto;
     }
     .login-card {
       background: rgba(11, 38, 25, 0.94); border: 1px solid var(--border-green);
-      border-radius: 20px; padding: 30px 28px; max-width: 420px; width: 100%;
+      border-radius: 20px; padding: 28px 24px; max-width: 420px; width: 100%;
       box-shadow: 0 20px 50px rgba(0,0,0,0.45);
       display: flex; flex-direction: column; gap: 14px;
     }
@@ -36,7 +37,7 @@
     .auth-tabs { display: flex; background: var(--bg-main); border-radius: 10px; padding: 4px; gap: 4px; }
     .auth-tab {
       flex: 1; background: transparent; border: none; color: var(--text-muted);
-      padding: 8px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+      padding: 9px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
     }
     .auth-tab.active { background: var(--bg-card); color: var(--text-main); }
     .auth-form { display: flex; flex-direction: column; gap: 10px; }
@@ -47,15 +48,28 @@
     .auth-error { font-size: 13px; color: #f87171; text-align: center; min-height: 16px; }
 
     /* App Layout */
-    .app-shell { display: none; height: 100vh; width: 100%; overflow: hidden; }
+    .app-shell { display: none; height: 100vh; height: 100dvh; width: 100%; overflow: hidden; position: relative; }
     .app-shell.visible { display: flex; }
+
+    /* Mobile Backdrop */
+    .sidebar-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58); z-index: 40;
+      backdrop-filter: blur(2px);
+    }
+    .sidebar-backdrop.open { display: block; }
 
     /* Sidebar */
     .sidebar {
       width: 280px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
-      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto;
+      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto; flex-shrink: 0;
+      z-index: 50;
     }
+    .sidebar-top { display: flex; align-items: center; justify-content: space-between; }
     .brand { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .mobile-close-btn {
+      display: none; background: transparent; border: 1px solid var(--border-green); color: var(--text-main);
+      width: 34px; height: 34px; border-radius: 8px; font-size: 16px; cursor: pointer;
+    }
     .divider { height: 1px; background: var(--border-green); }
     .btn-row { display: flex; gap: 8px; }
     .btn {
@@ -70,6 +84,7 @@
     .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; font-weight: 600; }
     .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
     .btn-full { width: 100%; text-align: left; }
+    .chat-item { margin-bottom: 6px; }
     .chat-item.active { background: rgba(34, 197, 94, 0.28); border-color: var(--accent-light); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 
@@ -99,38 +114,56 @@
     }
 
     /* Main Area */
-    .main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    .header { padding: 16px 28px 10px; border-bottom: 1px solid var(--border-green); display: flex; justify-content: space-between; align-items: center; }
-    .header h1 { font-size: 22px; }
-    .header p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+    .main { flex: 1; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; min-width: 0; }
+    .header {
+      padding: 14px 24px 10px; border-bottom: 1px solid var(--border-green);
+      display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    }
+    .header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .menu-btn {
+      display: none; background: var(--bg-card); border: 1px solid var(--border-green); color: var(--text-main);
+      width: 40px; height: 40px; border-radius: 10px; font-size: 20px; cursor: pointer; flex-shrink: 0;
+      align-items: center; justify-content: center;
+    }
+    .header h1 { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .mobile-plan-pill {
+      display: none; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 99px;
+      border: 1px solid var(--border-green); background: var(--bg-card); white-space: nowrap; cursor: pointer;
+    }
 
-    .tabs { display: flex; gap: 12px; padding: 8px 28px 0; border-bottom: 1px solid var(--border-green); overflow-x: auto; }
+    .tabs { display: flex; gap: 8px; padding: 6px 24px 0; border-bottom: 1px solid var(--border-green); overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
     .tab-btn {
       background: transparent; border: none; color: var(--text-muted); padding: 10px 14px;
-      cursor: pointer; font-size: 15px; border-bottom: 2px solid transparent; white-space: nowrap;
+      cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; white-space: nowrap; flex-shrink: 0;
     }
     .tab-btn.active { color: var(--accent-light); border-bottom-color: var(--accent-light); font-weight: 600; }
 
-    .tab-content { flex: 1; display: none; flex-direction: column; overflow: hidden; padding: 18px 28px; }
+    .tab-content { flex: 1; display: none; flex-direction: column; overflow: hidden; padding: 14px 24px; min-height: 0; }
     .tab-content.active { display: flex; }
 
     /* Chat */
-    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
-    .msg { max-width: 82%; padding: 12px 16px; border-radius: 14px; line-height: 1.55; font-size: 15px; white-space: pre-wrap; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; -webkit-overflow-scrolling: touch; }
+    .msg { max-width: 82%; padding: 11px 15px; border-radius: 14px; line-height: 1.55; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
     .msg.user { align-self: flex-end; background: rgba(34, 197, 94, 0.24); border: 1px solid var(--border-green); }
     .msg.assistant { align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border-green); }
     .msg .meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; opacity: 0.8; }
 
-    .quick-row { display: flex; gap: 8px; margin: 12px 0 8px; flex-wrap: wrap; }
-    .badges { font-size: 12px; color: var(--accent-light); margin-bottom: 6px; display: flex; gap: 10px; align-items: center; }
+    .quick-row {
+      display: flex; gap: 8px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+    }
+    .quick-row::-webkit-scrollbar { display: none; }
+    .quick-row .btn { white-space: nowrap; flex-shrink: 0; }
+    .badges { font-size: 12px; color: var(--accent-light); margin-bottom: 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
     /* Pill Bar */
-    .pill-bar-wrap { position: relative; }
+    .pill-bar-wrap { position: relative; padding-bottom: env(safe-area-inset-bottom); }
     .pill-bar {
-      display: flex; align-items: center; gap: 8px;
+      display: flex; align-items: center; gap: 6px;
       background: rgba(22, 163, 74, 0.16); backdrop-filter: blur(10px);
       border: 1px solid rgba(74, 222, 128, 0.45); border-radius: 999px;
-      padding: 6px 10px 6px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
+      padding: 6px 8px 6px 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
     }
     .icon-btn {
       background: transparent; border: none; color: var(--text-main); width: 36px; height: 36px;
@@ -146,70 +179,98 @@
     }
     .pill-input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text-main); font-size: 15px; }
     .pill-input::placeholder { color: var(--text-muted); opacity: 0.7; }
-    .pill-select { background: transparent; border: none; outline: none; color: var(--text-main); font-size: 14px; cursor: pointer; }
+    .pill-select { background: transparent; border: none; outline: none; color: var(--text-main); font-size: 13px; cursor: pointer; max-width: 150px; }
     .pill-select option { background: var(--bg-sidebar); color: var(--text-main); }
     .attach-menu {
-      position: absolute; bottom: 60px; left: 0; background: var(--bg-sidebar);
-      border: 1px solid var(--border-green); border-radius: 12px; padding: 12px;
-      display: none; flex-direction: column; gap: 10px; z-index: 20; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+      position: absolute; bottom: 58px; left: 0; right: 0; max-width: 340px; background: var(--bg-sidebar);
+      border: 1px solid var(--border-green); border-radius: 14px; padding: 14px;
+      display: none; flex-direction: column; gap: 12px; z-index: 25; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
     }
     .attach-menu.open { display: flex; }
 
     /* Pricing Modal */
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: none;
-      align-items: center; justify-content: center; z-index: 200; padding: 20px; overflow-y: auto;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72); display: none;
+      align-items: center; justify-content: center; z-index: 200; padding: 14px; overflow-y: auto;
     }
     .modal-bg.open { display: flex; }
     .modal-card {
       background: var(--bg-sidebar); border: 1px solid rgba(250, 204, 21, 0.45);
-      border-radius: 20px; padding: 26px; max-width: 780px; width: 100%;
-      display: flex; flex-direction: column; gap: 18px;
+      border-radius: 20px; padding: 20px; max-width: 780px; width: 100%; max-height: 92dvh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 14px;
     }
-    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
     .price-card {
       background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 14px;
-      padding: 18px; display: flex; flex-direction: column; gap: 10px;
+      padding: 16px; display: flex; flex-direction: column; gap: 8px;
     }
     .price-card.featured { border-color: var(--gold); box-shadow: 0 0 20px rgba(250, 204, 21, 0.12); }
-    .price-tag { font-size: 26px; font-weight: 800; color: var(--text-main); }
+    .price-tag { font-size: 24px; font-weight: 800; color: var(--text-main); }
     .price-tag span { font-size: 13px; color: var(--text-muted); font-weight: 400; }
-    .plus-list { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); flex: 1; }
+    .plus-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text-muted); flex: 1; }
 
     /* Admin & Panes */
-    .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+    .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; -webkit-overflow-scrolling: touch; }
     .admin-header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-    .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 14px; }
-    .stat-card .num { font-size: 24px; font-weight: 800; color: var(--accent-light); }
+    .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 12px; }
+    .stat-card .num { font-size: 22px; font-weight: 800; color: var(--accent-light); }
     .admin-action-bar {
       background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
-      padding: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
     }
     .warn-box {
       background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.45);
       color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 13px;
     }
-    table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 540px; }
     table.admin-table th, table.admin-table td { padding: 10px; border-bottom: 1px solid var(--border-green); text-align: left; }
 
     textarea.code-box {
-      width: 100%; height: 200px; background: #04120b; color: #86efac; border: 1px solid var(--border-green);
+      width: 100%; height: 190px; background: #04120b; color: #86efac; border: 1px solid var(--border-green);
       border-radius: 10px; padding: 12px; font-family: monospace; font-size: 14px; resize: vertical;
     }
     pre.output-box { background: #04120b; border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; color: #dcfce7; overflow-x: auto; font-family: monospace; }
     .error-box { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(248, 113, 113, 0.5); padding: 12px; border-radius: 10px; }
     .info-box { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; white-space: pre-wrap; }
     .quiz-card { background: var(--bg-card); border: 1px solid var(--border-green); padding: 14px; border-radius: 12px; }
-    .quiz-card label { display: block; margin-top: 6px; cursor: pointer; }
+    .quiz-card label { display: block; margin-top: 8px; cursor: pointer; font-size: 14px; }
     input.text-field, select.select-field {
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
       padding: 10px 12px; border-radius: 8px; outline: none; width: 100%; font-size: 14px;
     }
 
+    /* --- TELEFON / MOBİL ARAYÜZ --- */
     @media (max-width: 768px) {
-      .app-shell.visible { flex-direction: column; }
-      .sidebar { width: 100%; height: auto; max-height: 36vh; }
+      .sidebar {
+        position: fixed; top: 0; left: 0; bottom: 0; width: 84vw; max-width: 310px;
+        transform: translateX(-100%); transition: transform 0.25s ease;
+        box-shadow: 8px 0 30px rgba(0, 0, 0, 0.55);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .mobile-close-btn { display: inline-flex; align-items: center; justify-content: center; }
+      .menu-btn { display: inline-flex; }
+      .mobile-plan-pill { display: inline-block; }
+
+      .header { padding: 10px 12px; }
+      .header h1 { font-size: 17px; }
+      .header p { display: none; }
+
+      .tabs { padding: 4px 10px 0; gap: 2px; }
+      .tab-btn { padding: 9px 11px; font-size: 13px; }
+
+      .tab-content { padding: 10px 12px 12px; }
+      .msg { max-width: 92%; font-size: 14px; padding: 10px 12px; }
+
+      .pill-bar { gap: 3px; padding: 5px 6px; }
+      .icon-btn, .send-btn { width: 32px; height: 32px; font-size: 16px; }
+      .pill-input { font-size: 16px; } /* iOS otomatik zoom engelleme */
+      .pill-select { max-width: 96px; font-size: 12px; }
+
+      input.text-field, select.select-field, textarea.code-box { font-size: 16px; }
+      .pricing-grid { grid-template-columns: 1fr; }
+      .modal-card { padding: 16px; border-radius: 16px; }
+      .admin-action-bar .btn { flex: 1; }
     }
   </style>
 </head>
@@ -235,7 +296,7 @@
           <span>Beni hatırla</span>
         </label>
         <div id="authError" class="auth-error"></div>
-        <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:10px;">Giriş Yap</button>
+        <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:11px;">Giriş Yap</button>
       </form>
 
       <div id="googleDivider" class="or-line">veya</div>
@@ -293,7 +354,7 @@
 
       <div class="divider"></div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <input id="plusCodeInput" class="text-field" type="text" placeholder="Varsa aktivasyon kodunuzu girin..." style="flex:1; min-width:200px;" />
+        <input id="plusCodeInput" class="text-field" type="text" placeholder="Varsa aktivasyon kodunuzu girin..." style="flex:1; min-width:180px;" />
         <button class="btn btn-primary" onclick="activatePlus()">Kodu Aktif Et</button>
       </div>
       <div id="plusMsg" style="font-size:13px;"></div>
@@ -302,8 +363,13 @@
 
   <!-- UYGULAMA ARAYÜZÜ -->
   <div id="appShell" class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">⚡ Vektor AI</div>
+    <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="closeSidebar()"></div>
+
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">⚡ Vektor AI</div>
+        <button class="mobile-close-btn" onclick="closeSidebar()">✕</button>
+      </div>
 
       <div class="user-card">
         <div id="userAvatar" class="user-avatar">U</div>
@@ -317,7 +383,7 @@
         </div>
       </div>
 
-      <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal()">⚡ Planlar &amp; Plus'a Geç</button>
+      <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal(); closeSidebar();">⚡ Planlar &amp; Plus'a Geç</button>
 
       <div class="divider"></div>
       <div class="toggle-row">
@@ -343,10 +409,14 @@
 
     <main class="main">
       <div class="header">
-        <div>
-          <h1>Vektor AI Asistan &amp; Bilişim Lab</h1>
-          <p>Akıllı Çalışma, Kodlama ve Öğrenme Platformu</p>
+        <div class="header-left">
+          <button class="menu-btn" onclick="openSidebar()" aria-label="Menü">☰</button>
+          <div style="min-width:0;">
+            <h1>Vektor AI Asistan</h1>
+            <p>Akıllı Çalışma, Kodlama ve Öğrenme Platformu</p>
+          </div>
         </div>
+        <button id="mobilePlanPill" class="mobile-plan-pill" onclick="openPlusModal()">Standart</button>
       </div>
 
       <div class="tabs">
@@ -377,12 +447,12 @@
 
           <div class="pill-bar">
             <button class="icon-btn" title="Dosya / Fotoğraf Ekle" onclick="toggleAttachMenu()">➕</button>
-            <input id="chatInput" class="pill-input" type="text" placeholder="Vektor AI'a bir soru sorun..." onkeydown="if(event.key==='Enter') sendMessage()" />
+            <input id="chatInput" class="pill-input" type="text" placeholder="Soru sorun..." onkeydown="if(event.key==='Enter') sendMessage()" />
             <select id="personaSelect" class="pill-select">
-              <option value="Genel Asistan">Genel Asistan</option>
-              <option value="Matematik Hocası">Matematik Hocası</option>
-              <option value="Kodlama Rehberi">Kodlama Rehberi</option>
-              <option value="Siber Güvenlik Uzmanı">Siber Güvenlik Uzmanı</option>
+              <option value="Genel Asistan">Genel</option>
+              <option value="Matematik Hocası">Matematik</option>
+              <option value="Kodlama Rehberi">Kodlama</option>
+              <option value="Siber Güvenlik Uzmanı">Güvenlik</option>
             </select>
             <button id="micBtn" class="icon-btn" title="Sesli Sor (Plus)" onclick="toggleRecording()">🎙️</button>
             <button id="sendBtn" class="send-btn" title="Gönder" onclick="sendMessage()">➤</button>
@@ -410,7 +480,7 @@ for i in range(1, 4):
         <div class="scroll-pane">
           <h3>🏆 Dinamik AI Bilişim Yarışması <span style="font-size:12px; color:#facc15;">(Plus)</span></h3>
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <select id="quizTopic" class="select-field" style="width:auto;" onchange="document.getElementById('customTopic').style.display = this.value==='Özel Konu' ? 'inline-block' : 'none'">
+            <select id="quizTopic" class="select-field" style="width:auto; min-width:170px;" onchange="document.getElementById('customTopic').style.display = this.value==='Özel Konu' ? 'inline-block' : 'none'">
               <option>Python Döngüler</option>
               <option>Siber Güvenlik</option>
               <option>Temel Donanım</option>
@@ -418,7 +488,7 @@ for i in range(1, 4):
               <option>Veri Yapıları</option>
               <option>Özel Konu</option>
             </select>
-            <input id="customTopic" class="text-field" type="text" placeholder="Konuyu yazın..." style="display:none; width:220px;" />
+            <input id="customTopic" class="text-field" type="text" placeholder="Konuyu yazın..." style="display:none; max-width:240px;" />
             <button class="btn btn-primary" onclick="generateQuiz()">🎯 5 Soruluk Quiz Üret</button>
           </div>
           <div id="quizContainer" style="display:flex; flex-direction:column; gap:12px;"></div>
@@ -430,8 +500,8 @@ for i in range(1, 4):
         <div class="scroll-pane">
           <div class="admin-header-row">
             <h3>👑 Yönetici Paneli</h3>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span id="adminLastUpdated" style="font-size:12px; color:var(--text-muted);"></span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="adminLastUpdated" style="font-size:11px; color:var(--text-muted);"></span>
               <button class="btn" onclick="loadAdminPanel()">🔄 Yenile</button>
             </div>
           </div>
@@ -445,7 +515,7 @@ for i in range(1, 4):
           </div>
 
           <div class="admin-action-bar">
-            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." style="flex:1; min-width:220px;" />
+            <input id="adminTargetEmail" class="text-field" type="email" placeholder="Kullanıcı e-postası yazın..." style="flex:1; min-width:200px;" />
             <button class="btn btn-gold" onclick="adminManualPlus(true)">⚡ Plus Ver</button>
             <button class="btn btn-danger" onclick="adminManualPlus(false)">🚫 Plus Al</button>
           </div>
@@ -453,7 +523,7 @@ for i in range(1, 4):
 
           <div id="pendingReqsBox"></div>
 
-          <div style="overflow-x:auto;">
+          <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
             <table class="admin-table">
               <thead>
                 <tr><th>Ad</th><th>E-posta</th><th>Plan</th><th>Günlük Mesaj</th><th>İşlem</th></tr>
@@ -467,8 +537,6 @@ for i in range(1, 4):
   </div>
 
   <script>
-    // Her sekme önce kendi sessionStorage token'ını kullanır (iki sekme birbirine karışmaz).
-    // Sekme ilk kez açılıyorsa localStorage'daki ("Beni hatırla") token'ı bu sekmeye kopyalar.
     function loadTabToken() {
       const tabTok = sessionStorage.getItem("vektor_token");
       if (tabTok) return tabTok;
@@ -494,13 +562,22 @@ for i in range(1, 4):
     let isRecording = false;
     let adminPollTimer = null;
 
+    function openSidebar() {
+      document.getElementById("sidebar").classList.add("open");
+      document.getElementById("sidebarBackdrop").classList.add("open");
+    }
+
+    function closeSidebar() {
+      document.getElementById("sidebar").classList.remove("open");
+      document.getElementById("sidebarBackdrop").classList.remove("open");
+    }
+
     function authHeaders(extra = {}) {
       return { ...extra, Authorization: "Bearer " + authToken };
     }
 
     function saveSession(token, email, remember) {
       authToken = token;
-      // Bu sekme her zaman kendi token'ını sessionStorage'da saklar
       sessionStorage.setItem("vektor_token", token);
       if (remember) {
         localStorage.setItem("vektor_token", token);
@@ -514,7 +591,6 @@ for i in range(1, 4):
     function clearTabSession() {
       authToken = "";
       sessionStorage.removeItem("vektor_token");
-      // Çıkış yapıldığında sadece bu sekmenin oturumunu değil, remember token'ı da temizle
       localStorage.removeItem("vektor_token");
     }
 
@@ -578,7 +654,6 @@ for i in range(1, 4):
             enterApp(data.user);
             return;
           } else if (meRes.status === 401) {
-            // Sadece gerçek 401 (geçersiz/silinmiş oturum) geldiğinde çıkış yap
             sessionStorage.removeItem("vektor_token");
             localStorage.removeItem("vektor_token");
             authToken = "";
@@ -648,6 +723,7 @@ for i in range(1, 4):
       const usage = document.getElementById("userUsage");
       const upgradeBtn = document.getElementById("upgradeBtn");
       const exportLock = document.getElementById("exportLock");
+      const mobilePill = document.getElementById("mobilePlanPill");
 
       adminBadge.style.display = user.is_admin ? "inline-block" : "none";
       adminTabBtn.style.display = user.is_admin ? "inline-block" : "none";
@@ -658,12 +734,16 @@ for i in range(1, 4):
         usage.textContent = "Sınırsız mesaj aktif";
         upgradeBtn.style.display = "none";
         exportLock.textContent = "";
+        mobilePill.textContent = user.is_admin ? "👑 Admin" : "⚡ Plus";
+        mobilePill.style.color = user.is_admin ? "#7dd3fc" : "#facc15";
       } else {
         badge.textContent = "Standart";
         badge.className = "plan-badge plan-free";
         usage.textContent = `${user.daily_used} / ${user.daily_limit} günlük mesaj`;
         upgradeBtn.style.display = "block";
         exportLock.textContent = "🔒";
+        mobilePill.textContent = "⚡ Plus Al";
+        mobilePill.style.color = "#facc15";
       }
     }
 
@@ -830,7 +910,7 @@ for i in range(1, 4):
         const btn = document.createElement("button");
         btn.className = "btn btn-full chat-item" + (name === activeChat ? " active" : "");
         btn.textContent = (name === activeChat ? "🟢 " : "💬 ") + name;
-        btn.onclick = () => { activeChat = name; renderSidebar(); renderMessages(); };
+        btn.onclick = () => { activeChat = name; renderSidebar(); renderMessages(); closeSidebar(); };
         list.appendChild(btn);
       });
     }
@@ -860,6 +940,7 @@ for i in range(1, 4):
       activeChat = data.new_chat;
       renderSidebar();
       renderMessages();
+      closeSidebar();
     }
 
     async function deleteActiveChat() {
@@ -874,7 +955,7 @@ for i in range(1, 4):
     }
 
     async function exportActiveChat() {
-      if (!currentUser?.is_plus) { openPlusModal(); return; }
+      if (!currentUser?.is_plus) { openPlusModal(); closeSidebar(); return; }
       const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}/export`, { headers: authHeaders() });
       if (!res.ok) {
         const data = await res.json();
@@ -888,6 +969,7 @@ for i in range(1, 4):
       a.download = activeChat.toLowerCase().replace(/\s+/g, "_") + ".md";
       a.click();
       URL.revokeObjectURL(url);
+      closeSidebar();
     }
 
     function switchTab(name, btn) {
@@ -895,6 +977,7 @@ for i in range(1, 4):
       document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById("tab-" + name).classList.add("active");
+      closeSidebar();
 
       if (name === "admin") {
         startAdminPolling();
