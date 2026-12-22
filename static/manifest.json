@@ -1,0 +1,17 @@
+{
+  "name": "Vektor AI",
+  "short_name": "Vektor AI",
+  "description": "Akıllı Çalışma, Kodlama ve Öğrenme Platformu",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071c12",
+  "theme_color": "#071c12",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
