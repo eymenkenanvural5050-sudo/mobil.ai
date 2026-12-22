@@ -26,6 +26,12 @@ except ImportError:
     HAS_GOOGLE_AUTH = False
 
 try:
+    import edge_tts
+    HAS_EDGE_TTS = True
+except ImportError:
+    HAS_EDGE_TTS = False
+
+try:
     from gtts import gTTS
     HAS_GTTS = True
 except ImportError:
@@ -83,6 +89,11 @@ LOGS_FILE = "visitor_logs.json"
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 STT_MODEL = "whisper-large-v3-turbo"
+
+ALLOWED_VOICES = {
+    "tr-TR-EmelNeural": "Emel (Kadın)",
+    "tr-TR-AhmetNeural": "Ahmet (Erkek)"
+}
 
 PERSONA_PROMPTS = {
     "Genel Asistan": f"Sen {APP_NAME} adlı profesyonel yapay zeka asistanısın. Türkçe, net, çözüm odaklı ve anlaşılır yanıtlar ver.",
@@ -170,6 +181,49 @@ def save_store(store_key: str, file_path: str, data):
 
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
+
+
+# --- DOĞAL SESLENDİRME (EDGE-TTS NEURAL + GTTS YEDEK) ---
+def clean_text_for_tts(text: str) -> str:
+    # Kod bloklarını sesli okumada kısalt ki kullanıcı dakikalarca sembol dinlemesin
+    cleaned = re.sub(r"```[\s\S]*?```", " Kod bloğu ekranda gösterildi. ", text)
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"[*_#>\[\]()~|]", " ", cleaned)
+    cleaned = re.sub(r"https?://\S+", " bağlantı ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:2000]
+
+
+async def text_to_speech_b64(text: str, voice_name: str = "tr-TR-EmelNeural"):
+    clean_text = clean_text_for_tts(text)
+    if not clean_text:
+        return None
+    if voice_name not in ALLOWED_VOICES:
+        voice_name = "tr-TR-EmelNeural"
+
+    if HAS_EDGE_TTS:
+        try:
+            communicate = edge_tts.Communicate(clean_text, voice=voice_name, rate="+4%")
+            audio_buf = BytesIO()
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_buf.write(chunk["data"])
+            raw = audio_buf.getvalue()
+            if raw:
+                return base64.b64encode(raw).decode("utf-8")
+        except Exception as e:
+            print(f"edge-tts hatası, gTTS yedeğine geçiliyor: {e}")
+
+    if HAS_GTTS:
+        try:
+            fp = BytesIO()
+            tts = gTTS(text=clean_text[:1500], lang="tr")
+            tts.write_to_fp(fp)
+            fp.seek(0)
+            return base64.b64encode(fp.read()).decode("utf-8")
+        except Exception as e:
+            print(f"gTTS hatası: {e}")
+    return None
 
 
 # --- ZİYARETÇİ VE IP KAYDI ---
@@ -394,20 +448,6 @@ def require_admin(user: dict):
         raise HTTPException(status_code=403, detail="Bu işlem için Admin yetkisi gerekiyor.")
 
 
-def text_to_speech_b64(text: str):
-    if not HAS_GTTS:
-        return None
-    clean_text = re.sub(r"[`*_#>\[\]()]", " ", text)
-    clean_text = re.sub(r"\s+", " ", clean_text).strip()
-    if not clean_text:
-        return None
-    fp = BytesIO()
-    tts = gTTS(text=clean_text[:1500], lang="tr")
-    tts.write_to_fp(fp)
-    fp.seek(0)
-    return base64.b64encode(fp.read()).decode("utf-8")
-
-
 # --- İSTEK MODELLERİ ---
 class GoogleAuthRequest(BaseModel):
     credential: str
@@ -509,6 +549,7 @@ def get_config():
     return {
         "app_name": APP_NAME,
         "google_client_id": GOOGLE_CLIENT_ID,
+        "has_edge_tts": HAS_EDGE_TTS,
         "has_gtts": HAS_GTTS,
         "free_daily_limit": FREE_DAILY_LIMIT,
         "db_connected": USE_DB,
@@ -809,7 +850,7 @@ def admin_delete_user(email: str, user: dict = Depends(get_current_user)):
 @app.get("/api/chats")
 def get_chats(user: dict = Depends(get_current_user)):
     _, user_chats = get_user_chats(user["email"])
-    return {"chats": user_chats, "has_gtts": HAS_GTTS, "user": public_user_info(user)}
+    return {"chats": user_chats, "has_gtts": HAS_GTTS or HAS_EDGE_TTS, "user": public_user_info(user)}
 
 
 @app.post("/api/chats/new")
@@ -884,6 +925,7 @@ async def chat_endpoint(
     prompt: str = Form(...),
     persona: str = Form("Genel Asistan"),
     voice_reply: bool = Form(True),
+    voice_name: str = Form("tr-TR-EmelNeural"),
     file: UploadFile | None = File(None),
     image: UploadFile | None = File(None),
     user: dict = Depends(get_current_user),
@@ -964,7 +1006,7 @@ async def chat_endpoint(
 
         updated_user = increment_daily_usage(user["email"]) or user
         log_visitor(request, "Sohbet Mesajı", user["email"], user["name"])
-        audio_b64 = text_to_speech_b64(reply) if (voice_reply and info["is_plus"]) else None
+        audio_b64 = await text_to_speech_b64(reply, voice_name) if (voice_reply and info["is_plus"]) else None
 
         return {
             "user_display": display_prompt,

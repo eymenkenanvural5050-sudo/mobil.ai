@@ -3,6 +3,7 @@ uvicorn
 python-multipart
 groq
 python-dotenv
+edge-tts
 gTTS
 pydantic
 google-auth
