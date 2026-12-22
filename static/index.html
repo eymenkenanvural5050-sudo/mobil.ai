@@ -28,10 +28,46 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     body { background: var(--bg-main); color: var(--text-main); height: 100vh; height: 100dvh; overflow: hidden; }
 
+    /* Maintenance Screen */
+    .maint-screen {
+      position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #04100a 75%);
+      display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; text-align: center;
+    }
+    .maint-screen.open { display: flex; }
+    .maint-card {
+      background: rgba(11, 38, 25, 0.94); border: 1px solid rgba(74, 222, 128, 0.45);
+      border-radius: 24px; padding: 36px 26px; max-width: 560px; width: 100%;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55); display: flex; flex-direction: column; gap: 18px; align-items: center;
+    }
+    .maint-badge {
+      background: rgba(250, 204, 21, 0.16); color: var(--gold); border: 1px solid rgba(250, 204, 21, 0.45);
+      padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    }
+    .maint-title { font-size: 28px; font-weight: 800; }
+    .maint-msg { font-size: 15px; color: var(--text-muted); line-height: 1.55; max-width: 440px; }
+    .countdown-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; margin: 6px 0;
+    }
+    .cd-box {
+      background: var(--bg-main); border: 1px solid var(--border-green); border-radius: 14px; padding: 14px 8px;
+    }
+    .cd-num { font-size: 30px; font-weight: 800; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+    .cd-lbl { font-size: 11px; color: var(--text-muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .admin-bypass-link {
+      background: transparent; border: none; color: var(--text-muted); font-size: 12px; opacity: 0.65;
+      cursor: pointer; text-decoration: underline; margin-top: 4px;
+    }
+    .admin-bypass-link:hover { opacity: 1; }
+    .maint-banner {
+      background: rgba(250, 204, 21, 0.16); border-bottom: 1px solid rgba(250, 204, 21, 0.45);
+      color: #fde68a; font-size: 12px; padding: 6px 14px; text-align: center; display: none;
+    }
+    .maint-banner.open { display: block; }
+
     /* Login Overlay */
     .login-screen {
       position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #05130c 70%);
-      display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; overflow-y: auto;
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px; overflow-y: auto;
     }
     .login-card {
       background: rgba(11, 38, 25, 0.94); border: 1px solid var(--border-green);
@@ -58,7 +94,6 @@
     .app-shell { display: none; height: 100vh; height: 100dvh; width: 100%; overflow: hidden; position: relative; }
     .app-shell.visible { display: flex; }
 
-    /* Mobile Backdrop */
     .sidebar-backdrop {
       display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58); z-index: 40;
       backdrop-filter: blur(2px);
@@ -109,14 +144,11 @@
     }
     .user-info { flex: 1; min-width: 0; }
     .user-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .plan-badge {
-      display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 99px; margin-top: 2px; font-weight: 600;
-    }
+    .plan-badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 99px; margin-top: 2px; font-weight: 600; }
     .plan-free { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
     .plan-plus { background: rgba(250, 204, 21, 0.22); color: var(--gold); }
     .plan-admin { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; margin-left: 4px; }
     .usage-text { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
-
     .model-box {
       background: rgba(16, 185, 129, 0.12); border: 1px solid var(--border-green);
       padding: 10px; border-radius: 10px; font-size: 12px; color: var(--text-muted); line-height: 1.5;
@@ -159,9 +191,7 @@
     .msg.assistant { align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border-green); }
     .msg .meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; opacity: 0.8; }
 
-    .quick-row {
-      display: flex; gap: 8px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
-    }
+    .quick-row { display: flex; gap: 8px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
     .quick-row::-webkit-scrollbar { display: none; }
     .quick-row .btn { white-space: nowrap; flex-shrink: 0; }
     .badges { font-size: 12px; color: var(--accent-light); margin-bottom: 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -252,7 +282,6 @@
       padding: 10px 12px; border-radius: 8px; outline: none; width: 100%; font-size: 14px;
     }
 
-    /* --- TELEFON / MOBİL ARAYÜZ --- */
     @media (max-width: 768px) {
       .sidebar {
         position: fixed; top: 0; left: 0; bottom: 0; width: 84vw; max-width: 310px;
@@ -263,30 +292,45 @@
       .mobile-close-btn { display: inline-flex; align-items: center; justify-content: center; }
       .menu-btn { display: inline-flex; }
       .mobile-plan-pill { display: inline-block; }
-
       .header { padding: 10px 12px; }
       .header h1 { font-size: 17px; }
       .header p { display: none; }
-
       .tabs { padding: 4px 10px 0; gap: 2px; }
       .tab-btn { padding: 9px 11px; font-size: 13px; }
-
       .tab-content { padding: 10px 12px 12px; }
       .msg { max-width: 92%; font-size: 14px; padding: 10px 12px; }
-
       .pill-bar { gap: 3px; padding: 5px 6px; }
       .icon-btn, .send-btn { width: 32px; height: 32px; font-size: 16px; }
       .pill-input { font-size: 16px; }
       .pill-select { max-width: 96px; font-size: 12px; }
-
       input.text-field, select.select-field, textarea.code-box { font-size: 16px; }
       .pricing-grid { grid-template-columns: 1fr; }
       .modal-card { padding: 16px; border-radius: 16px; }
-      .admin-action-bar .btn { flex: 1; }
+      .cd-num { font-size: 24px; }
+      .maint-title { font-size: 22px; }
     }
   </style>
 </head>
 <body>
+
+  <!-- BAKIM MODU EKRANI (7 GÜNLÜK SAYAÇ) -->
+  <div id="maintenanceScreen" class="maint-screen">
+    <div class="maint-card">
+      <div class="maint-badge">🛠️ Bakım Modu Aktif</div>
+      <div class="maint-title">⚡ Vektor AI Güncelleniyor</div>
+      <div id="maintScreenMsg" class="maint-msg">Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!</div>
+
+      <div class="countdown-grid">
+        <div class="cd-box"><div id="cdDays" class="cd-num">07</div><div class="cd-lbl">Gün</div></div>
+        <div class="cd-box"><div id="cdHours" class="cd-num">00</div><div class="cd-lbl">Saat</div></div>
+        <div class="cd-box"><div id="cdMins" class="cd-num">00</div><div class="cd-lbl">Dakika</div></div>
+        <div class="cd-box"><div id="cdSecs" class="cd-num">00</div><div class="cd-lbl">Saniye</div></div>
+      </div>
+
+      <div id="maintEndDate" style="font-size:12px; color:var(--text-muted);"></div>
+      <button class="admin-bypass-link" onclick="showLoginFromMaintenance()">🔐 Yönetici Girişi</button>
+    </div>
+  </div>
 
   <!-- GİRİŞ / KAYIT OL EKRANI -->
   <div id="loginScreen" class="login-screen">
@@ -427,6 +471,10 @@
     </aside>
 
     <main class="main">
+      <div id="adminMaintBanner" class="maint-banner">
+        🛠️ Bakım modu şu an <b>AÇIK</b> — normal kullanıcılar 7 günlük geri sayımı görüyor.
+      </div>
+
       <div class="header">
         <div class="header-left">
           <button class="menu-btn" onclick="openSidebar()" aria-label="Menü">☰</button>
@@ -527,6 +575,19 @@ for i in range(1, 4):
 
           <div id="dbStatusBox"></div>
 
+          <!-- BAKIM MODU KONTROLÜ -->
+          <div class="admin-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <span style="font-weight:700; font-size:14px;">🛠️ Bakım Modu (7 Günlük Kalıcı Sayaç)</span>
+              <span id="adminMaintStatus" style="font-size:12px; color:var(--text-muted);">Kapalı</span>
+            </div>
+            <input id="maintMsgInput" class="text-field" type="text" placeholder="Bakım mesajı..." />
+            <div class="admin-action-bar">
+              <button class="btn btn-gold" onclick="setMaintenance(true)">🛠️ Bakım Modunu Aç (7 Gün)</button>
+              <button class="btn btn-danger" onclick="setMaintenance(false)">✅ Bakım Modunu Kapat</button>
+            </div>
+          </div>
+
           <div class="stat-row">
             <div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div>
             <div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div>
@@ -605,6 +666,8 @@ for i in range(1, 4):
     let currentUser = null;
     let authMode = "login";
     let appConfig = {};
+    let maintenanceState = { enabled: false, end_timestamp: 0, message: "" };
+    let countdownTimer = null;
     let allChats = {};
     let activeChat = "";
     let lastFailedCode = "";
@@ -614,6 +677,39 @@ for i in range(1, 4):
     let audioChunks = [];
     let isRecording = false;
     let adminPollTimer = null;
+
+    function pad2(n) { return String(Math.max(0, Math.floor(n))).padStart(2, "0"); }
+
+    function showMaintenanceOverlay(m) {
+      maintenanceState = m;
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("appShell").classList.remove("visible");
+      document.getElementById("maintenanceScreen").classList.add("open");
+      document.getElementById("maintScreenMsg").textContent = m.message || "Site şu an bakımdadır.";
+      document.getElementById("maintEndDate").textContent = m.end_date_tr ? `Planlanan açılış: ${m.end_date_tr} (TSİ)` : "";
+
+      if (countdownTimer) clearInterval(countdownTimer);
+      const tick = () => {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const rem = Math.max(0, (m.end_timestamp || 0) - nowSec);
+        const d = Math.floor(rem / 86400);
+        const h = Math.floor((rem % 86400) / 3600);
+        const min = Math.floor((rem % 3600) / 60);
+        const s = rem % 60;
+        document.getElementById("cdDays").textContent = pad2(d);
+        document.getElementById("cdHours").textContent = pad2(h);
+        document.getElementById("cdMins").textContent = pad2(min);
+        document.getElementById("cdSecs").textContent = pad2(s);
+      };
+      tick();
+      countdownTimer = setInterval(tick, 1000);
+    }
+
+    function showLoginFromMaintenance() {
+      document.getElementById("maintenanceScreen").classList.remove("open");
+      document.getElementById("loginScreen").style.display = "flex";
+      initGoogleButton();
+    }
 
     function openSidebar() {
       document.getElementById("sidebar").classList.add("open");
@@ -682,15 +778,34 @@ for i in range(1, 4):
       enterApp(data.user);
     }
 
+    function initGoogleButton() {
+      if (appConfig.google_client_id) {
+        const tryInitGoogle = () => {
+          if (window.google && google.accounts && google.accounts.id) {
+            google.accounts.id.initialize({
+              client_id: appConfig.google_client_id,
+              callback: handleGoogleCredential
+            });
+            document.getElementById("googleBtnContainer").innerHTML = "";
+            google.accounts.id.renderButton(
+              document.getElementById("googleBtnContainer"),
+              { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" }
+            );
+          } else {
+            setTimeout(tryInitGoogle, 200);
+          }
+        };
+        tryInitGoogle();
+      } else {
+        document.getElementById("googleDivider").style.display = "none";
+      }
+    }
+
     async function initApp() {
       const savedEmail = localStorage.getItem("vektor_saved_email");
-      if (savedEmail) {
-        document.getElementById("authEmail").value = savedEmail;
-      }
+      if (savedEmail) document.getElementById("authEmail").value = savedEmail;
       const savedVoice = localStorage.getItem("vektor_voice");
-      if (savedVoice) {
-        document.getElementById("voiceSelect").value = savedVoice;
-      }
+      if (savedVoice) document.getElementById("voiceSelect").value = savedVoice;
       document.getElementById("voiceSelect").addEventListener("change", (e) => {
         localStorage.setItem("vektor_voice", e.target.value);
       });
@@ -698,6 +813,7 @@ for i in range(1, 4):
       try {
         const cfgRes = await fetch("/api/config");
         appConfig = await cfgRes.json();
+        maintenanceState = appConfig.maintenance || { enabled: false };
         if (appConfig.pricing) {
           document.getElementById("priceMonthly").textContent = appConfig.pricing.monthly;
           document.getElementById("priceYearly").textContent = appConfig.pricing.yearly;
@@ -711,6 +827,7 @@ for i in range(1, 4):
           const meRes = await fetch("/api/me", { headers: authHeaders() });
           if (meRes.ok) {
             const data = await meRes.json();
+            if (data.maintenance) maintenanceState = data.maintenance;
             enterApp(data.user);
             return;
           } else if (meRes.status === 401) {
@@ -723,26 +840,13 @@ for i in range(1, 4):
         }
       }
 
-      document.getElementById("loginScreen").style.display = "flex";
-      if (appConfig.google_client_id) {
-        const tryInitGoogle = () => {
-          if (window.google && google.accounts && google.accounts.id) {
-            google.accounts.id.initialize({
-              client_id: appConfig.google_client_id,
-              callback: handleGoogleCredential
-            });
-            google.accounts.id.renderButton(
-              document.getElementById("googleBtnContainer"),
-              { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" }
-            );
-          } else {
-            setTimeout(tryInitGoogle, 200);
-          }
-        };
-        tryInitGoogle();
-      } else {
-        document.getElementById("googleDivider").style.display = "none";
+      if (maintenanceState && maintenanceState.enabled) {
+        showMaintenanceOverlay(maintenanceState);
+        return;
       }
+
+      document.getElementById("loginScreen").style.display = "flex";
+      initGoogleButton();
     }
 
     async function handleGoogleCredential(response) {
@@ -808,8 +912,15 @@ for i in range(1, 4):
     }
 
     async function enterApp(user) {
+      if (maintenanceState && maintenanceState.enabled && !user.is_admin) {
+        showMaintenanceOverlay(maintenanceState);
+        return;
+      }
+      if (countdownTimer) clearInterval(countdownTimer);
+      document.getElementById("maintenanceScreen").classList.remove("open");
       document.getElementById("loginScreen").style.display = "none";
       document.getElementById("appShell").classList.add("visible");
+      document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(maintenanceState.enabled && user.is_admin));
       updateUserUI(user);
       await loadChats();
     }
@@ -878,6 +989,26 @@ for i in range(1, 4):
       el.textContent = text;
     }
 
+    async function setMaintenance(enabled) {
+      const msgInput = document.getElementById("maintMsgInput").value.trim();
+      const res = await fetch("/api/admin/maintenance", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          enabled,
+          days: 7,
+          message: msgInput || "Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!"
+        })
+      });
+      const data = await res.json();
+      setAdminMsg(data.message || data.detail || "Bakım ayarı güncellenemedi.", res.ok);
+      if (res.ok && data.maintenance) {
+        maintenanceState = data.maintenance;
+        document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(maintenanceState.enabled));
+        loadAdminPanel();
+      }
+    }
+
     async function loadAdminPanel() {
       try {
         const res = await fetch("/api/admin/overview", { headers: authHeaders() });
@@ -886,8 +1017,25 @@ for i in range(1, 4):
 
         document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${new Date().toLocaleTimeString("tr-TR")}`;
         document.getElementById("dbStatusBox").innerHTML = data.db_connected
-          ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar silinmez.</div>`
-          : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında oluşturulan hesaplar sıfırlanabilir.</div>`;
+          ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar ve bakım sayacı silinmez.</div>`
+          : `<div class="warn-box">⚠️ Kalıcı veritabanı (<code>DATABASE_URL</code>) bağlı değil. Render yeniden başladığında kayıtlar sıfırlanabilir.</div>`;
+
+        if (data.maintenance) {
+          maintenanceState = data.maintenance;
+          document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(maintenanceState.enabled));
+          const stEl = document.getElementById("adminMaintStatus");
+          if (maintenanceState.enabled) {
+            const remDays = Math.floor(maintenanceState.remaining_seconds / 86400);
+            const remHours = Math.floor((maintenanceState.remaining_seconds % 86400) / 3600);
+            stEl.style.color = "#facc15";
+            stEl.textContent = `🛠️ Açık • Kalan: ${remDays}g ${remHours}s (Bitiş: ${maintenanceState.end_date_tr})`;
+          } else {
+            stEl.style.color = "#4ade80";
+            stEl.textContent = "🟢 Kapalı (Site herkese açık)";
+          }
+          const msgField = document.getElementById("maintMsgInput");
+          if (!msgField.value) msgField.value = maintenanceState.message || "";
+        }
 
         document.getElementById("statTotalUsers").textContent = data.total_users;
         document.getElementById("statPlusUsers").textContent = data.plus_users;
