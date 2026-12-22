@@ -344,7 +344,7 @@
           <ul class="plus-list">
             <li>✅ Sınırsız günlük mesaj</li>
             <li>✅ Fotoğraf analizi</li>
-            <li>✅ Sesli konuşma &amp; okuma</li>
+            <li>✅ Doğal sesli konuşma &amp; okuma</li>
             <li>✅ AI Python hata ayıklama</li>
             <li>✅ Dinamik AI Quiz &amp; .md indir</li>
           </ul>
@@ -403,6 +403,11 @@
         <span>🔊 Sesli Yanıt Oku</span>
         <input type="checkbox" id="voiceToggle" checked />
       </div>
+      <select id="voiceSelect" class="select-field" style="padding:7px 10px; font-size:13px;">
+        <option value="tr-TR-EmelNeural">🗣️ Emel (Doğal Kadın)</option>
+        <option value="tr-TR-AhmetNeural">🗣️ Ahmet (Doğal Erkek)</option>
+      </select>
+
       <div class="divider"></div>
       <div style="font-weight: 600;">💬 Sohbetler</div>
       <div class="btn-row">
@@ -415,7 +420,8 @@
       <div class="model-box">
         🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>
         👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>
-        🎙️ <b>Ses:</b> whisper-large-v3-turbo
+        🎙️ <b>Ses:</b> whisper-large-v3-turbo<br/>
+        🔊 <b>Okuma:</b> Neural Edge-TTS
       </div>
       <button class="btn btn-full" onclick="logout()">🚪 Çıkış Yap</button>
     </aside>
@@ -681,6 +687,13 @@ for i in range(1, 4):
       if (savedEmail) {
         document.getElementById("authEmail").value = savedEmail;
       }
+      const savedVoice = localStorage.getItem("vektor_voice");
+      if (savedVoice) {
+        document.getElementById("voiceSelect").value = savedVoice;
+      }
+      document.getElementById("voiceSelect").addEventListener("change", (e) => {
+        localStorage.setItem("vektor_voice", e.target.value);
+      });
 
       try {
         const cfgRes = await fetch("/api/config");
@@ -1113,6 +1126,7 @@ for i in range(1, 4):
       formData.append("prompt", prompt);
       formData.append("persona", document.getElementById("personaSelect").value);
       formData.append("voice_reply", document.getElementById("voiceToggle").checked);
+      formData.append("voice_name", document.getElementById("voiceSelect").value);
 
       const file = document.getElementById("fileInput").files[0];
       if (img) formData.append("image", img);
