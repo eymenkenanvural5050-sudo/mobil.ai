@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#071c12" />
+  <title>Vektor AI — Güvenli Ziyaretçi & IP Paneli</title>
+  <style>
+    :root {
+      --bg-main: #05130d;
+      --bg-card: #0c271b;
+      --border: rgba(74, 222, 128, 0.35);
+      --accent: #22c55e;
+      --accent-light: #4ade80;
+      --text: #ecfdf5;
+      --muted: #a7f3d0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg-main); color: var(--text); min-height: 100vh; padding: 20px; }
+
+    .lock-wrap {
+      min-height: 90vh; display: flex; align-items: center; justify-content: center;
+    }
+    .lock-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 28px; width: 100%; max-width: 390px; display: flex; flex-direction: column; gap: 14px;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+    }
+    .lock-card h1 { font-size: 22px; text-align: center; }
+    .lock-card p { font-size: 13px; color: var(--muted); text-align: center; }
+
+    .panel { max-width: 1120px; margin: 0 auto; display: none; flex-direction: column; gap: 16px; }
+    .panel.visible { display: flex; }
+
+    .top-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border); padding-bottom: 12px;
+    }
+    .top-bar h1 { font-size: 22px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .stat-card .num { font-size: 26px; font-weight: 800; color: var(--accent-light); margin-top: 4px; }
+
+    .input {
+      background: var(--bg-main); color: var(--text); border: 1px solid var(--border);
+      padding: 10px 12px; border-radius: 10px; outline: none; font-size: 14px; width: 100%;
+    }
+    .btn {
+      background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+      padding: 9px 14px; border-radius: 10px; cursor: pointer; font-size: 13px; white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent); color: #052e16; font-weight: 700; border: none; }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+
+    .table-wrap { overflow-x: auto; background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid rgba(74, 222, 128, 0.2); text-align: left; }
+    th { color: var(--muted); background: rgba(0, 0, 0, 0.2); }
+    .ip-pill {
+      display: inline-block; font-family: monospace; background: rgba(34, 197, 94, 0.15);
+      border: 1px solid var(--border); padding: 2px 8px; border-radius: 99px; color: var(--accent-light);
+    }
+    .err { color: #f87171; font-size: 13px; text-align: center; min-height: 18px; }
+  </style>
+</head>
+<body>
+
+  <div id="lockScreen" class="lock-wrap">
+    <form class="lock-card" onsubmit="loginAnalytics(event)">
+      <h1>🔒 Ziyaretçi &amp; IP Paneli</h1>
+      <p>Bu panel Yönetim Paneli'nden bağımsızdır. Devam etmek için takip şifresini girin.</p>
+      <input id="pwInput" class="input" type="password" placeholder="Takip paneli şifresi..." required />
+      <div id="loginErr" class="err"></div>
+      <button class="btn btn-primary" type="submit">Panele Gir</button>
+    </form>
+  </div>
+
+  <div id="analyticsPanel" class="panel">
+    <div class="top-bar">
+      <div>
+        <h1>📡 Ziyaretçi &amp; IP Takip Paneli</h1>
+        <div id="lastUpdate" style="font-size:12px; color:var(--muted); margin-top:4px;"></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn" onclick="loadLogs()">🔄 Yenile</button>
+        <button class="btn btn-danger" onclick="clearLogs()">🗑️ Kayıtları Temizle</button>
+        <button class="btn" onclick="logoutAnalytics()">🚪 Çıkış</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card"><div>Toplam İşlem / Giriş</div><div id="stTotal" class="num">0</div></div>
+      <div class="stat-card"><div>Farklı Kişi (Tekil IP)</div><div id="stUniqueIp" class="num">0</div></div>
+      <div class="stat-card"><div>Bugünkü Ziyaret</div><div id="stToday" class="num">0</div></div>
+      <div class="stat-card"><div>Giriş Yapan Üye</div><div id="stUsers" class="num">0</div></div>
+    </div>
+
+    <input id="searchBox" class="input" type="text" placeholder="IP, e-posta, ad, işlem veya cihaz ara..." oninput="renderTable()" />
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Tarih / Saat</th><th>IP Adresi</th><th>Kullanıcı</th><th>İşlem</th><th>Cihaz / Tarayıcı</th></tr>
+        </thead>
+        <tbody id="logsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let token = sessionStorage.getItem("vektor_analytics_token") || "";
+    let allLogs = [];
+    let pollTimer = null;
+
+    async function loginAnalytics(e) {
+      e.preventDefault();
+      const err = document.getElementById("loginErr");
+      err.textContent = "";
+      const password = document.getElementById("pwInput").value;
+      const res = await fetch("/api/analytics/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || "Şifre hatalı.";
+        return;
+      }
+      token = data.token;
+      sessionStorage.setItem("vektor_analytics_token", token);
+      openPanel();
+    }
+
+    function openPanel() {
+      document.getElementById("lockScreen").style.display = "none";
+      document.getElementById("analyticsPanel").classList.add("visible");
+      loadLogs();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(loadLogs, 10000);
+    }
+
+    function logoutAnalytics() {
+      sessionStorage.removeItem("vektor_analytics_token");
+      if (pollTimer) clearInterval(pollTimer);
+      location.reload();
+    }
+
+    async function loadLogs() {
+      try {
+        const res = await fetch("/api/analytics/logs", {
+          headers: { Authorization: "Bearer " + token }
+        });
+        if (res.status === 401) {
+          logoutAnalytics();
+          return;
+        }
+        const data = await res.json();
+        document.getElementById("stTotal").textContent = data.total_events;
+        document.getElementById("stUniqueIp").textContent = data.unique_ips;
+        document.getElementById("stToday").textContent = data.today_visits;
+        document.getElementById("stUsers").textContent = data.unique_users;
+        document.getElementById("lastUpdate").textContent =
+          `Son güncelleme: ${new Date().toLocaleTimeString("tr-TR")} • ${data.db_connected ? "🟢 PostgreSQL" : "⚠️ Yerel JSON"}`;
+        allLogs = data.logs || [];
+        renderTable();
+      } catch (e) {
+        console.warn("Log yenileme hatası:", e);
+      }
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchBox").value.trim().toLowerCase();
+      const filtered = q
+        ? allLogs.filter(l =>
+            `${l.ip} ${l.email} ${l.name} ${l.event} ${l.device} ${l.time}`.toLowerCase().includes(q)
+          )
+        : allLogs;
+
+      const body = document.getElementById("logsBody");
+      body.innerHTML = filtered.length
+        ? filtered.map(l => `
+            <tr>
+              <td>${l.time}</td>
+              <td><span class="ip-pill">${l.ip}</span></td>
+              <td><b>${l.name}</b><br/><span style="color:var(--muted); font-size:12px;">${l.email}</span></td>
+              <td>${l.event}</td>
+              <td>${l.device}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" style="text-align:center; color:var(--muted);">Henüz kayıt yok.</td></tr>`;
+    }
+
+    async function clearLogs() {
+      if (!confirm("Tüm ziyaretçi ve IP kayıtlarını silmek istiyor musunuz?")) return;
+      await fetch("/api/analytics/logs", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token }
+      });
+      loadLogs();
+    }
+
+    if (token) openPanel();
+  </script>
+</body>
+</html>
