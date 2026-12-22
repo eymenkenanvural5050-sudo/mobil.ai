@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#071c12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Vektor AI" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
   <title>Vektor AI — Yapay Zeka ve Bilişim Platformu</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -390,6 +396,7 @@
       </div>
 
       <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal(); closeSidebar();">⚡ Planlar &amp; Plus'a Geç</button>
+      <button id="installAppBtn" class="btn btn-primary btn-full" style="display:none; text-align:center;" onclick="installPWA()">📲 Ana Ekrana Ekle</button>
 
       <div class="divider"></div>
       <div class="toggle-row">
@@ -553,6 +560,30 @@ for i in range(1, 4):
   </div>
 
   <script>
+    // PWA Service Worker & Ana Ekrana Ekle
+    let deferredInstallPrompt = null;
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById("installAppBtn");
+      if (btn) btn.style.display = "block";
+    });
+    async function installPWA() {
+      if (!deferredInstallPrompt) {
+        alert("iPhone/iPad için Safari'de Paylaş → 'Ana Ekrana Ekle' seçeneğini kullanabilirsiniz.");
+        return;
+      }
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      document.getElementById("installAppBtn").style.display = "none";
+    }
+
     function loadTabToken() {
       const tabTok = sessionStorage.getItem("vektor_token");
       if (tabTok) return tabTok;
