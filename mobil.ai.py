@@ -80,11 +80,13 @@ CHATS_KEY = "user_chats"
 USERS_KEY = "users"
 REQUESTS_KEY = "plus_requests"
 LOGS_KEY = "visitor_logs"
+SETTINGS_KEY = "app_settings"
 
 CHATS_FILE = "user_chats.json"
 USERS_FILE = "users.json"
 REQUESTS_FILE = "plus_requests.json"
 LOGS_FILE = "visitor_logs.json"
+SETTINGS_FILE = "settings.json"
 
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
@@ -94,6 +96,8 @@ ALLOWED_VOICES = {
     "tr-TR-EmelNeural": "Emel (Kadın)",
     "tr-TR-AhmetNeural": "Ahmet (Erkek)"
 }
+
+DEFAULT_MAINTENANCE_MSG = "Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!"
 
 PERSONA_PROMPTS = {
     "Genel Asistan": f"Sen {APP_NAME} adlı profesyonel yapay zeka asistanısın. Türkçe, net, çözüm odaklı ve anlaşılır yanıtlar ver.",
@@ -183,9 +187,41 @@ def save_store(store_key: str, file_path: str, data):
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
+# --- BAKIM MODU (SUNUCU KAPALISA BİLE SAYIM DEVAM EDER) ---
+def get_maintenance_state() -> dict:
+    settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {})
+    m = settings.get("maintenance", {}) if isinstance(settings, dict) else {}
+    enabled = bool(m.get("enabled", False))
+    end_ts = int(m.get("end_timestamp", 0) or 0)
+    message = (m.get("message") or DEFAULT_MAINTENANCE_MSG).strip()
+    now_ts = int(time.time())
+    remaining = max(0, end_ts - now_ts) if enabled else 0
+
+    end_tr_str = ""
+    if end_ts > 0:
+        end_tr_str = datetime.fromtimestamp(end_ts, tz=TR_TZ).strftime("%d.%m.%Y %H:%M")
+
+    return {
+        "enabled": enabled,
+        "end_timestamp": end_ts,
+        "end_date_tr": end_tr_str,
+        "server_now": now_ts,
+        "remaining_seconds": remaining,
+        "message": message
+    }
+
+
+def check_maintenance_for_user(user: dict):
+    state = get_maintenance_state()
+    if state["enabled"] and not public_user_info(user)["is_admin"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Site şu an bakım modundadır. Lütfen daha sonra tekrar deneyin."
+        )
+
+
 # --- DOĞAL SESLENDİRME (EDGE-TTS NEURAL + GTTS YEDEK) ---
 def clean_text_for_tts(text: str) -> str:
-    # Kod bloklarını sesli okumada kısalt ki kullanıcı dakikalarca sembol dinlemesin
     cleaned = re.sub(r"```[\s\S]*?```", " Kod bloğu ekranda gösterildi. ", text)
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
     cleaned = re.sub(r"[*_#>\[\]()~|]", " ", cleaned)
@@ -497,6 +533,12 @@ class AdminCreateUserRequest(BaseModel):
     is_admin: bool = False
 
 
+class MaintenanceUpdateRequest(BaseModel):
+    enabled: bool
+    message: str = DEFAULT_MAINTENANCE_MSG
+    days: int = 7
+
+
 class CodeRequest(BaseModel):
     code: str
 
@@ -553,6 +595,7 @@ def get_config():
         "has_gtts": HAS_GTTS,
         "free_daily_limit": FREE_DAILY_LIMIT,
         "db_connected": USE_DB,
+        "maintenance": get_maintenance_state(),
         "pricing": {
             "monthly": PLUS_PRICE_MONTHLY,
             "yearly": PLUS_PRICE_YEARLY,
@@ -680,7 +723,7 @@ def auth_google(req: GoogleAuthRequest, request: Request):
 
 @app.get("/api/me")
 def get_me(user: dict = Depends(get_current_user)):
-    return {"user": public_user_info(user)}
+    return {"user": public_user_info(user), "maintenance": get_maintenance_state()}
 
 
 # --- PLUS SİSTEMİ ---
@@ -711,7 +754,7 @@ def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
     return {"message": f"{req.plan} plan talebiniz alındı! Yönetici onayladığında Plus otomatik açılacaktır."}
 
 
-# --- ADMIN PANELİ ---
+# --- ADMIN PANELİ & BAKIM MODU ---
 @app.get("/api/admin/overview")
 def admin_overview(user: dict = Depends(get_current_user)):
     require_admin(user)
@@ -720,12 +763,40 @@ def admin_overview(user: dict = Depends(get_current_user)):
     user_list = [public_user_info(u) for u in users.values()]
     return {
         "db_connected": USE_DB,
+        "maintenance": get_maintenance_state(),
         "total_users": len(user_list),
         "plus_users": sum(1 for u in user_list if u["is_plus"]),
         "admin_users": sum(1 for u in user_list if u["is_admin"]),
         "pending_requests": [r for r in reqs if r.get("status") == "pending"],
         "users": sorted(user_list, key=lambda x: (not x["is_admin"], not x["is_plus"], x["email"]))
     }
+
+
+@app.post("/api/admin/maintenance")
+def admin_update_maintenance(req: MaintenanceUpdateRequest, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {})
+    days = max(1, min(365, int(req.days or 7)))
+    msg = (req.message or DEFAULT_MAINTENANCE_MSG).strip()
+
+    if req.enabled:
+        end_ts = int(time.time()) + days * 86400
+        settings["maintenance"] = {
+            "enabled": True,
+            "end_timestamp": end_ts,
+            "message": msg
+        }
+        status_msg = f"🛠️ Bakım modu açıldı ({days} günlük sayaç başlatıldı)."
+    else:
+        settings["maintenance"] = {
+            "enabled": False,
+            "end_timestamp": 0,
+            "message": msg
+        }
+        status_msg = "✅ Bakım modu kapatıldı. Site herkese açıldı."
+
+    save_store(SETTINGS_KEY, SETTINGS_FILE, settings)
+    return {"message": status_msg, "maintenance": get_maintenance_state()}
 
 
 @app.post("/api/admin/toggle-plus")
@@ -905,6 +976,7 @@ def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
 # --- SES, SOHBET, PYTHON, QUIZ ---
 @app.post("/api/stt")
 async def speech_to_text(audio: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    check_maintenance_for_user(user)
     require_plus(user)
     try:
         audio_bytes = await audio.read()
@@ -930,6 +1002,7 @@ async def chat_endpoint(
     image: UploadFile | None = File(None),
     user: dict = Depends(get_current_user),
 ):
+    check_maintenance_for_user(user)
     info = public_user_info(user)
     if not info["is_plus"] and info["daily_used"] >= FREE_DAILY_LIMIT:
         raise HTTPException(
@@ -1022,6 +1095,7 @@ async def chat_endpoint(
 
 @app.post("/api/run-python")
 def run_python(req: CodeRequest, user: dict = Depends(get_current_user)):
+    check_maintenance_for_user(user)
     old_stdout = sys.stdout
     redirected_output = sys.stdout = io.StringIO()
     try:
@@ -1035,6 +1109,7 @@ def run_python(req: CodeRequest, user: dict = Depends(get_current_user)):
 
 @app.post("/api/debug-python")
 def debug_python(req: DebugRequest, user: dict = Depends(get_current_user)):
+    check_maintenance_for_user(user)
     require_plus(user)
     try:
         debug_prompt = (
@@ -1058,6 +1133,7 @@ def debug_python(req: DebugRequest, user: dict = Depends(get_current_user)):
 
 @app.post("/api/quiz")
 def generate_quiz(req: QuizRequest, user: dict = Depends(get_current_user)):
+    check_maintenance_for_user(user)
     require_plus(user)
     try:
         quiz_prompt = (
