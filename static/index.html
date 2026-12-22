@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#071c12" />
+  <meta id="themeColorMeta" name="theme-color" content="#071c12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Vektor AI" />
@@ -13,29 +13,95 @@
   <title>Vektor AI — Yapay Zeka ve Bilişim Platformu</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
+    /* 1. VARSAYILAN: ZÜMRÜT YEŞİLİ (ORİJİNAL RENKLER KORUNDU) */
     :root {
       --bg-main: #071c12;
       --bg-sidebar: #0b2619;
       --bg-card: #0f3322;
+      --bg-code: #04120b;
+      --bg-glow: #0f3d28;
+      --bg-glow-end: #05130c;
+      --bg-pill: rgba(22, 163, 74, 0.16);
+      --bg-user-msg: rgba(34, 197, 94, 0.24);
+      --bg-hover: rgba(34, 197, 94, 0.22);
+      --bg-active-chat: rgba(34, 197, 94, 0.28);
       --border-green: rgba(74, 222, 128, 0.35);
+      --border-pill: rgba(74, 222, 128, 0.45);
       --accent: #22c55e;
       --accent-light: #4ade80;
+      --on-accent: #052e16;
       --gold: #facc15;
       --sky: #38bdf8;
       --text-main: #ecfdf5;
       --text-muted: #a7f3d0;
     }
+
+    /* 2. OKYANUS MAVİSİ */
+    [data-theme="ocean"] {
+      --bg-main: #061524;
+      --bg-sidebar: #0a2036;
+      --bg-card: #0e2c49;
+      --bg-code: #040d18;
+      --bg-glow: #0d3a5c;
+      --bg-glow-end: #040e19;
+      --bg-pill: rgba(14, 165, 233, 0.16);
+      --bg-user-msg: rgba(56, 189, 248, 0.22);
+      --bg-hover: rgba(56, 189, 248, 0.2);
+      --bg-active-chat: rgba(56, 189, 248, 0.28);
+      --border-green: rgba(56, 189, 248, 0.35);
+      --border-pill: rgba(125, 211, 252, 0.45);
+      --accent: #0ea5e9;
+      --accent-light: #38bdf8;
+      --on-accent: #082f49;
+      --text-main: #f0f9ff;
+      --text-muted: #bae6fd;
+    }
+
+    /* 3. MOR GECE */
+    [data-theme="purple"] {
+      --bg-main: #12091f;
+      --bg-sidebar: #1a0f2e;
+      --bg-card: #241540;
+      --bg-code: #0b0514;
+      --bg-glow: #3b1c69;
+      --bg-glow-end: #0b0614;
+      --bg-pill: rgba(168, 85, 247, 0.16);
+      --bg-user-msg: rgba(192, 132, 252, 0.22);
+      --bg-hover: rgba(192, 132, 252, 0.2);
+      --bg-active-chat: rgba(192, 132, 252, 0.28);
+      --border-green: rgba(192, 132, 252, 0.35);
+      --border-pill: rgba(216, 180, 254, 0.45);
+      --accent: #a855f7;
+      --accent-light: #c084fc;
+      --on-accent: #2e1065;
+      --text-main: #faf5ff;
+      --text-muted: #e9d5ff;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body { background: var(--bg-main); color: var(--text-main); height: 100vh; height: 100dvh; overflow: hidden; }
+    body { background: var(--bg-main); color: var(--text-main); height: 100vh; height: 100dvh; overflow: hidden; transition: background 0.25s ease, color 0.25s ease; }
+
+    /* Theme Swatches */
+    .theme-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-muted); }
+    .theme-dots { display: flex; gap: 8px; align-items: center; }
+    .theme-dot {
+      width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+      border: 2px solid rgba(255, 255, 255, 0.25); transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .theme-dot:hover { transform: scale(1.12); }
+    .theme-dot.active { border-color: #ffffff; transform: scale(1.15); box-shadow: 0 0 8px rgba(255,255,255,0.4); }
+    .dot-emerald { background: linear-gradient(135deg, #22c55e, #071c12); }
+    .dot-ocean { background: linear-gradient(135deg, #0ea5e9, #061524); }
+    .dot-purple { background: linear-gradient(135deg, #a855f7, #12091f); }
 
     /* Maintenance Screen */
     .maint-screen {
-      position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #04100a 75%);
+      position: fixed; inset: 0; background: radial-gradient(circle at top, var(--bg-glow), var(--bg-glow-end) 75%);
       display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; text-align: center;
     }
     .maint-screen.open { display: flex; }
     .maint-card {
-      background: rgba(11, 38, 25, 0.94); border: 1px solid rgba(74, 222, 128, 0.45);
+      background: var(--bg-sidebar); border: 1px solid var(--border-pill);
       border-radius: 24px; padding: 36px 26px; max-width: 560px; width: 100%;
       box-shadow: 0 24px 60px rgba(0,0,0,0.55); display: flex; flex-direction: column; gap: 18px; align-items: center;
     }
@@ -45,12 +111,8 @@
     }
     .maint-title { font-size: 28px; font-weight: 800; }
     .maint-msg { font-size: 15px; color: var(--text-muted); line-height: 1.55; max-width: 440px; }
-    .countdown-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; margin: 6px 0;
-    }
-    .cd-box {
-      background: var(--bg-main); border: 1px solid var(--border-green); border-radius: 14px; padding: 14px 8px;
-    }
+    .countdown-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; margin: 6px 0; }
+    .cd-box { background: var(--bg-main); border: 1px solid var(--border-green); border-radius: 14px; padding: 14px 8px; }
     .cd-num { font-size: 30px; font-weight: 800; color: var(--accent-light); font-variant-numeric: tabular-nums; }
     .cd-lbl { font-size: 11px; color: var(--text-muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
     .admin-bypass-link {
@@ -66,11 +128,11 @@
 
     /* Login Overlay */
     .login-screen {
-      position: fixed; inset: 0; background: radial-gradient(circle at top, #0f3d28, #05130c 70%);
+      position: fixed; inset: 0; background: radial-gradient(circle at top, var(--bg-glow), var(--bg-glow-end) 70%);
       display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px; overflow-y: auto;
     }
     .login-card {
-      background: rgba(11, 38, 25, 0.94); border: 1px solid var(--border-green);
+      background: var(--bg-sidebar); border: 1px solid var(--border-green);
       border-radius: 20px; padding: 28px 24px; max-width: 420px; width: 100%;
       box-shadow: 0 20px 50px rgba(0,0,0,0.45);
       display: flex; flex-direction: column; gap: 14px;
@@ -93,18 +155,13 @@
     /* App Layout */
     .app-shell { display: none; height: 100vh; height: 100dvh; width: 100%; overflow: hidden; position: relative; }
     .app-shell.visible { display: flex; }
-
-    .sidebar-backdrop {
-      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58); z-index: 40;
-      backdrop-filter: blur(2px);
-    }
+    .sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58); z-index: 40; backdrop-filter: blur(2px); }
     .sidebar-backdrop.open { display: block; }
 
     /* Sidebar */
     .sidebar {
       width: 280px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
-      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto; flex-shrink: 0;
-      z-index: 50;
+      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto; flex-shrink: 0; z-index: 50;
     }
     .sidebar-top { display: flex; align-items: center; justify-content: space-between; }
     .brand { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
@@ -118,8 +175,8 @@
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
       padding: 8px 11px; border-radius: 10px; cursor: pointer; font-size: 12px; transition: 0.2s; white-space: nowrap;
     }
-    .btn:hover { background: rgba(34, 197, 94, 0.22); }
-    .btn-primary { background: var(--accent); color: #052e16; font-weight: 700; border: none; }
+    .btn:hover { background: var(--bg-hover); }
+    .btn-primary { background: var(--accent); color: var(--on-accent); font-weight: 700; border: none; }
     .btn-primary:hover { background: var(--accent-light); }
     .btn-gold { background: rgba(250, 204, 21, 0.15); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; font-weight: 600; }
     .btn-gold:hover { background: rgba(250, 204, 21, 0.28); }
@@ -129,7 +186,7 @@
     .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
     .btn-full { width: 100%; text-align: left; }
     .chat-item { margin-bottom: 6px; }
-    .chat-item.active { background: rgba(34, 197, 94, 0.28); border-color: var(--accent-light); }
+    .chat-item.active { background: var(--bg-active-chat); border-color: var(--accent-light); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 
     /* Profile Card */
@@ -139,7 +196,7 @@
     }
     .user-avatar {
       width: 36px; height: 36px; border-radius: 50%; object-fit: cover;
-      background: var(--accent); color: #052e16; display: flex; align-items: center;
+      background: var(--accent); color: var(--on-accent); display: flex; align-items: center;
       justify-content: center; font-weight: 700; flex-shrink: 0;
     }
     .user-info { flex: 1; min-width: 0; }
@@ -150,7 +207,7 @@
     .plan-admin { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; margin-left: 4px; }
     .usage-text { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
     .model-box {
-      background: rgba(16, 185, 129, 0.12); border: 1px solid var(--border-green);
+      background: var(--bg-pill); border: 1px solid var(--border-green);
       padding: 10px; border-radius: 10px; font-size: 12px; color: var(--text-muted); line-height: 1.5;
     }
 
@@ -187,7 +244,7 @@
     /* Chat */
     .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; -webkit-overflow-scrolling: touch; }
     .msg { max-width: 82%; padding: 11px 15px; border-radius: 14px; line-height: 1.55; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
-    .msg.user { align-self: flex-end; background: rgba(34, 197, 94, 0.24); border: 1px solid var(--border-green); }
+    .msg.user { align-self: flex-end; background: var(--bg-user-msg); border: 1px solid var(--border-green); }
     .msg.assistant { align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border-green); }
     .msg .meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; opacity: 0.8; }
 
@@ -200,19 +257,19 @@
     .pill-bar-wrap { position: relative; padding-bottom: env(safe-area-inset-bottom); }
     .pill-bar {
       display: flex; align-items: center; gap: 6px;
-      background: rgba(22, 163, 74, 0.16); backdrop-filter: blur(10px);
-      border: 1px solid rgba(74, 222, 128, 0.45); border-radius: 999px;
+      background: var(--bg-pill); backdrop-filter: blur(10px);
+      border: 1px solid var(--border-pill); border-radius: 999px;
       padding: 6px 8px 6px 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
     }
     .icon-btn {
       background: transparent; border: none; color: var(--text-main); width: 36px; height: 36px;
       border-radius: 50%; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .icon-btn:hover { background: rgba(74, 222, 128, 0.2); }
+    .icon-btn:hover { background: var(--bg-hover); }
     .icon-btn.recording { background: rgba(239, 68, 68, 0.35); color: #fecaca; animation: pulse 1s infinite; }
     @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
     .send-btn {
-      background: var(--accent); border: none; color: #052e16; width: 36px; height: 36px;
+      background: var(--accent); border: none; color: var(--on-accent); width: 36px; height: 36px;
       border-radius: 50%; cursor: pointer; font-size: 16px; font-weight: 700;
       display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
@@ -269,12 +326,12 @@
     .row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 
     textarea.code-box {
-      width: 100%; height: 190px; background: #04120b; color: #86efac; border: 1px solid var(--border-green);
+      width: 100%; height: 190px; background: var(--bg-code); color: var(--accent-light); border: 1px solid var(--border-green);
       border-radius: 10px; padding: 12px; font-family: monospace; font-size: 14px; resize: vertical;
     }
-    pre.output-box { background: #04120b; border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; color: #dcfce7; overflow-x: auto; font-family: monospace; }
+    pre.output-box { background: var(--bg-code); border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; color: var(--text-main); overflow-x: auto; font-family: monospace; }
     .error-box { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(248, 113, 113, 0.5); padding: 12px; border-radius: 10px; }
-    .info-box { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; white-space: pre-wrap; }
+    .info-box { background: var(--bg-pill); border: 1px solid var(--border-green); padding: 12px; border-radius: 10px; white-space: pre-wrap; }
     .quiz-card { background: var(--bg-card); border: 1px solid var(--border-green); padding: 14px; border-radius: 12px; }
     .quiz-card label { display: block; margin-top: 8px; cursor: pointer; font-size: 14px; }
     input.text-field, select.select-field {
@@ -441,6 +498,16 @@
 
       <button id="upgradeBtn" class="btn btn-gold btn-full" onclick="openPlusModal(); closeSidebar();">⚡ Planlar &amp; Plus'a Geç</button>
       <button id="installAppBtn" class="btn btn-primary btn-full" style="display:none; text-align:center;" onclick="installPWA()">📲 Ana Ekrana Ekle</button>
+
+      <div class="divider"></div>
+      <div class="theme-row">
+        <span>🎨 Tema</span>
+        <div class="theme-dots">
+          <button class="theme-dot dot-emerald active" title="Zümrüt Yeşili (Varsayılan)" data-theme-btn="emerald" onclick="applyTheme('emerald')"></button>
+          <button class="theme-dot dot-ocean" title="Okyanus Mavisi" data-theme-btn="ocean" onclick="applyTheme('ocean')"></button>
+          <button class="theme-dot dot-purple" title="Mor Gece" data-theme-btn="purple" onclick="applyTheme('purple')"></button>
+        </div>
+      </div>
 
       <div class="divider"></div>
       <div class="toggle-row">
@@ -627,6 +694,31 @@ for i in range(1, 4):
   </div>
 
   <script>
+    // Tema Seçici (Varsayılan: Zümrüt Yeşili)
+    const THEME_META_COLORS = {
+      emerald: "#071c12",
+      ocean: "#061524",
+      purple: "#12091f"
+    };
+
+    function applyTheme(theme) {
+      if (!THEME_META_COLORS[theme]) theme = "emerald";
+      if (theme === "emerald") {
+        document.documentElement.removeAttribute("data-theme");
+      } else {
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+      localStorage.setItem("vektor_theme", theme);
+      const meta = document.getElementById("themeColorMeta");
+      if (meta) meta.setAttribute("content", THEME_META_COLORS[theme]);
+      document.querySelectorAll("[data-theme-btn]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-theme-btn") === theme);
+      });
+    }
+
+    // Sayfa açılır açılmaz kayıtlı temayı uygula
+    applyTheme(localStorage.getItem("vektor_theme") || "emerald");
+
     // PWA Service Worker & Ana Ekrana Ekle
     let deferredInstallPrompt = null;
     if ("serviceWorker" in navigator) {
