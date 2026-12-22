@@ -9,10 +9,10 @@ import base64
 import hashlib
 import secrets
 from io import BytesIO
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Header
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Header, Request
+from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from groq import Groq
@@ -50,6 +50,7 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 SESSION_SECRET = os.getenv("SESSION_SECRET", hashlib.sha256(api_key.encode()).hexdigest())
+ANALYTICS_PASSWORD = os.getenv("ANALYTICS_PASSWORD", "vektor-takip-2026").strip()
 PLUS_CODES = {
     c.strip().upper()
     for c in os.getenv("PLUS_CODES", "VEKTOR-PLUS-2026").split(",")
@@ -65,16 +66,19 @@ PLUS_PRICE_MONTHLY = os.getenv("PLUS_PRICE_MONTHLY", "₺149")
 PLUS_PRICE_YEARLY = os.getenv("PLUS_PRICE_YEARLY", "₺1.290")
 PLUS_PAYMENT_URL = os.getenv("PLUS_PAYMENT_URL", "").strip()
 
+TR_TZ = timezone(timedelta(hours=3))
 client = Groq(api_key=api_key)
 
 USE_DB = bool(DATABASE_URL and HAS_PG)
 CHATS_KEY = "user_chats"
 USERS_KEY = "users"
 REQUESTS_KEY = "plus_requests"
+LOGS_KEY = "visitor_logs"
 
 CHATS_FILE = "user_chats.json"
 USERS_FILE = "users.json"
 REQUESTS_FILE = "plus_requests.json"
+LOGS_FILE = "visitor_logs.json"
 
 FIXED_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
@@ -168,6 +172,65 @@ def save_store(store_key: str, file_path: str, data):
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
+# --- ZİYARETÇİ VE IP KAYDI ---
+def get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for") or request.headers.get("cf-connecting-ip")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "Bilinmiyor"
+
+
+def parse_device(ua: str) -> str:
+    if not ua:
+        return "Bilinmeyen Cihaz"
+    if "iPhone" in ua:
+        os_name = "iPhone"
+    elif "iPad" in ua:
+        os_name = "iPad"
+    elif "Android" in ua:
+        os_name = "Android"
+    elif "Windows" in ua:
+        os_name = "Windows"
+    elif "Macintosh" in ua:
+        os_name = "Mac"
+    elif "Linux" in ua:
+        os_name = "Linux"
+    else:
+        os_name = "Diğer"
+
+    if "Edg/" in ua:
+        browser = "Edge"
+    elif "Chrome/" in ua and "Chromium" not in ua:
+        browser = "Chrome"
+    elif "Safari/" in ua and "Chrome/" not in ua:
+        browser = "Safari"
+    elif "Firefox/" in ua:
+        browser = "Firefox"
+    else:
+        browser = "Tarayıcı"
+    return f"{os_name} • {browser}"
+
+
+def log_visitor(request: Request, event: str, email: str = "", name: str = ""):
+    try:
+        now_tr = datetime.now(TR_TZ)
+        logs = load_store(LOGS_KEY, LOGS_FILE, [])
+        entry = {
+            "time": now_tr.strftime("%d.%m.%Y %H:%M:%S"),
+            "date": now_tr.strftime("%Y-%m-%d"),
+            "ip": get_client_ip(request),
+            "email": email.lower() if email else "Misafir",
+            "name": name or ("Misafir" if not email else email.split("@")[0]),
+            "event": event,
+            "device": parse_device(request.headers.get("user-agent", ""))
+        }
+        logs.insert(0, entry)
+        logs = logs[:500]
+        save_store(LOGS_KEY, LOGS_FILE, logs)
+    except Exception as e:
+        print(f"Ziyaretçi log hatası: {e}")
+
+
 # --- ŞİFRE VE KULLANICI YARDIMCILARI ---
 def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
     if not salt:
@@ -209,7 +272,7 @@ def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: 
             "is_plus": is_root_admin,
             "daily_date": today,
             "daily_used": 0,
-            "created_at": datetime.now().isoformat()
+            "created_at": datetime.now(TR_TZ).isoformat()
         }
     else:
         if name:
@@ -258,13 +321,10 @@ def increment_daily_usage(email: str):
     return None
 
 
-# --- OTURUM TOKEN (HMAC) ---
+# --- OTURUM TOKENLARI ---
 def create_session_token(email: str, remember: bool = True) -> str:
     duration = 60 * 60 * 24 * 30 if remember else 60 * 60 * 24
-    payload = {
-        "email": email.lower(),
-        "exp": int(time.time()) + duration
-    }
+    payload = {"email": email.lower(), "exp": int(time.time()) + duration}
     raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
     sig = hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
     return f"{raw}.{sig}"
@@ -283,6 +343,31 @@ def verify_session_token(token: str) -> str:
         return payload["email"]
     except Exception:
         raise HTTPException(status_code=401, detail="Geçersiz veya süresi dolmuş oturum. Lütfen tekrar giriş yapın.")
+
+
+def create_analytics_token() -> str:
+    payload = {"scope": "analytics", "exp": int(time.time()) + 60 * 60 * 24 * 7}
+    raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    sig = hmac.new((SESSION_SECRET + ":analytics").encode(), raw.encode(), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def require_analytics_auth(authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Takip paneli şifresi gerekiyor.")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        raw, sig = token.split(".", 1)
+        expected = hmac.new((SESSION_SECRET + ":analytics").encode(), raw.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            raise ValueError("Geçersiz imza")
+        padding = "=" * (-len(raw) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(raw + padding).decode())
+        if payload.get("scope") != "analytics" or payload.get("exp", 0) < time.time():
+            raise ValueError("Süre doldu")
+        return True
+    except Exception:
+        raise HTTPException(status_code=401, detail="Takip paneli oturumu geçersiz.")
 
 
 def get_current_user(authorization: str | None = Header(default=None)):
@@ -342,6 +427,10 @@ class LoginRequest(BaseModel):
     remember: bool = True
 
 
+class AnalyticsLoginRequest(BaseModel):
+    password: str
+
+
 class PlusCodeRequest(BaseModel):
     code: str
 
@@ -381,14 +470,38 @@ class QuizRequest(BaseModel):
     topic: str
 
 
-# --- SAYFA & KONFİG ---
+# --- SAYFALAR VE PWA DOSYALARI ---
 @app.get("/", response_class=HTMLResponse)
-def serve_home():
+def serve_home(request: Request):
+    log_visitor(request, "Site Açılışı")
     index_path = os.path.join("static", "index.html")
     if not os.path.exists(index_path):
         return HTMLResponse("<h3>static/index.html bulunamadı.</h3>", status_code=404)
     with open(index_path, "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
+
+
+@app.get("/takip", response_class=HTMLResponse)
+def serve_analytics_page():
+    path = os.path.join("static", "takip.html")
+    if not os.path.exists(path):
+        return HTMLResponse("<h3>static/takip.html bulunamadı.</h3>", status_code=404)
+    with open(path, "r", encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+@app.get("/manifest.json")
+def serve_manifest():
+    return FileResponse(os.path.join("static", "manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def serve_sw():
+    return FileResponse(
+        os.path.join("static", "sw.js"),
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"}
+    )
 
 
 @app.get("/api/config")
@@ -407,9 +520,40 @@ def get_config():
     }
 
 
+# --- ŞİFRELİ ZİYARETÇİ & IP TAKİP PANELİ API ---
+@app.post("/api/analytics/login")
+def analytics_login(req: AnalyticsLoginRequest):
+    if not hmac.compare_digest(req.password, ANALYTICS_PASSWORD):
+        raise HTTPException(status_code=401, detail="Takip paneli şifresi hatalı.")
+    return {"token": create_analytics_token()}
+
+
+@app.get("/api/analytics/logs")
+def analytics_logs(_: bool = Depends(require_analytics_auth)):
+    logs = load_store(LOGS_KEY, LOGS_FILE, [])
+    today_str = datetime.now(TR_TZ).strftime("%Y-%m-%d")
+    unique_ips = {item.get("ip") for item in logs if item.get("ip")}
+    logged_in_users = {item.get("email") for item in logs if item.get("email") and item.get("email") != "Misafir"}
+    today_visits = sum(1 for item in logs if item.get("date") == today_str)
+    return {
+        "db_connected": USE_DB,
+        "total_events": len(logs),
+        "unique_ips": len(unique_ips),
+        "today_visits": today_visits,
+        "unique_users": len(logged_in_users),
+        "logs": logs
+    }
+
+
+@app.delete("/api/analytics/logs")
+def analytics_clear_logs(_: bool = Depends(require_analytics_auth)):
+    save_store(LOGS_KEY, LOGS_FILE, [])
+    return {"message": "Tüm ziyaretçi kayıtları temizlendi."}
+
+
 # --- KİMLİK DOĞRULAMA ---
 @app.post("/api/auth/register")
-def auth_register(req: RegisterRequest):
+def auth_register(req: RegisterRequest, request: Request):
     email = req.email.strip().lower()
     name = req.name.strip()
     password = req.password
@@ -438,15 +582,16 @@ def auth_register(req: RegisterRequest):
         "is_plus": is_admin,
         "daily_date": date.today().isoformat(),
         "daily_used": 0,
-        "created_at": datetime.now().isoformat()
+        "created_at": datetime.now(TR_TZ).isoformat()
     }
     save_store(USERS_KEY, USERS_FILE, users)
+    log_visitor(request, "Kayıt Olundu", email, name)
     token = create_session_token(email, req.remember)
     return {"token": token, "user": public_user_info(users[email])}
 
 
 @app.post("/api/auth/login")
-def auth_login(req: LoginRequest):
+def auth_login(req: LoginRequest, request: Request):
     email = req.email.strip().lower()
     password = req.password
 
@@ -462,12 +607,13 @@ def auth_login(req: LoginRequest):
         raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
 
     user = get_or_create_user(email, user.get("name", ""), user.get("picture", ""), user.get("auth_provider", "email"))
+    log_visitor(request, "Giriş Yapıldı", user["email"], user["name"])
     token = create_session_token(email, req.remember)
     return {"token": token, "user": public_user_info(user)}
 
 
 @app.post("/api/auth/google")
-def auth_google(req: GoogleAuthRequest):
+def auth_google(req: GoogleAuthRequest, request: Request):
     if not GOOGLE_CLIENT_ID:
         raise HTTPException(status_code=500, detail="GOOGLE_CLIENT_ID ortam değişkeni tanımlı değil.")
     if not HAS_GOOGLE_AUTH:
@@ -484,6 +630,7 @@ def auth_google(req: GoogleAuthRequest):
         name = idinfo.get("name", email.split("@")[0])
         picture = idinfo.get("picture", "")
         user = get_or_create_user(email, name, picture, "google")
+        log_visitor(request, "Google Girişi", user["email"], user["name"])
         token = create_session_token(user["email"], req.remember)
         return {"token": token, "user": public_user_info(user)}
     except Exception as e:
@@ -517,7 +664,7 @@ def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
         "name": user["name"],
         "plan": req.plan,
         "status": "pending",
-        "created_at": datetime.now().strftime("%d.%m.%Y %H:%M")
+        "created_at": datetime.now(TR_TZ).strftime("%d.%m.%Y %H:%M")
     })
     save_store(REQUESTS_KEY, REQUESTS_FILE, reqs)
     return {"message": f"{req.plan} plan talebiniz alındı! Yönetici onayladığında Plus otomatik açılacaktır."}
@@ -623,7 +770,7 @@ def admin_create_user(req: AdminCreateUserRequest, user: dict = Depends(get_curr
         "is_plus": is_plus,
         "daily_date": date.today().isoformat(),
         "daily_used": 0,
-        "created_at": datetime.now().isoformat()
+        "created_at": datetime.now(TR_TZ).isoformat()
     }
     save_store(USERS_KEY, USERS_FILE, users)
     return {"message": f"{email} hesabı oluşturuldu.", "user": public_user_info(users[email])}
@@ -697,7 +844,7 @@ def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
     require_plus(user)
     _, user_chats = get_user_chats(user["email"])
     messages = user_chats.get(chat_name, [])
-    lines = [f"# {APP_NAME} — {chat_name}", f"Tarih: {datetime.now().strftime('%d.%m.%Y %H:%M')}", ""]
+    lines = [f"# {APP_NAME} — {chat_name}", f"Tarih: {datetime.now(TR_TZ).strftime('%d.%m.%Y %H:%M')}", ""]
     for m in messages:
         role_label = user["name"] if m["role"] == "user" else APP_NAME
         lines.append(f"### {role_label}")
@@ -732,6 +879,7 @@ async def speech_to_text(audio: UploadFile = File(...), user: dict = Depends(get
 
 @app.post("/api/chat")
 async def chat_endpoint(
+    request: Request,
     chat_name: str = Form(...),
     prompt: str = Form(...),
     persona: str = Form("Genel Asistan"),
@@ -815,6 +963,7 @@ async def chat_endpoint(
         save_store(CHATS_KEY, CHATS_FILE, all_data)
 
         updated_user = increment_daily_usage(user["email"]) or user
+        log_visitor(request, "Sohbet Mesajı", user["email"], user["name"])
         audio_b64 = text_to_speech_b64(reply) if (voice_reply and info["is_plus"]) else None
 
         return {
