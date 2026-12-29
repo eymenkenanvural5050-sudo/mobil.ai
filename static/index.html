@@ -169,7 +169,7 @@
       display: none; background: transparent; border: 1px solid var(--border-green); color: var(--text-main);
       width: 34px; height: 34px; border-radius: 8px; font-size: 16px; cursor: pointer;
     }
-    .divider { height: 1px; background: var(--border-green); }
+    .divider { height: 1px; background: var(--border-green); flex-shrink: 0; }
     .btn-row { display: flex; gap: 8px; }
     .btn {
       background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-green);
@@ -322,7 +322,8 @@
     .plus-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text-muted); flex: 1; }
 
     /* Admin & Panes */
-    .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; -webkit-overflow-scrolling: touch; }
+    .scroll-pane { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; -webkit-overflow-scrolling: touch; }
+    .scroll-pane > * { flex-shrink: 0; }
     .admin-header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
     .stat-card { background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px; padding: 12px; }
@@ -337,8 +338,14 @@
       background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.45);
       color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 13px;
     }
+    .admin-table-wrap {
+      width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      background: var(--bg-card); border: 1px solid var(--border-green); border-radius: 12px;
+      padding: 4px 10px; flex-shrink: 0;
+    }
     table.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
     table.admin-table th, table.admin-table td { padding: 10px 8px; border-bottom: 1px solid var(--border-green); text-align: left; vertical-align: middle; }
+    table.admin-table tr:last-child td { border-bottom: none; }
     .row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 
     textarea.code-box {
@@ -720,7 +727,7 @@ for i in range(1, 4):
           <div id="adminActionMsg" style="font-size:13px; min-height:18px;"></div>
           <div id="pendingReqsBox"></div>
 
-          <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+          <div class="admin-table-wrap">
             <table class="admin-table">
               <thead>
                 <tr><th>Ad</th><th>E-posta</th><th>Yetki / Plan</th><th>Mesaj</th><th>İşlemler</th></tr>
@@ -736,6 +743,12 @@ for i in range(1, 4):
   <script>
     // Tema Seçici (Varsayılan: Zümrüt Yeşili)
     const THEME_META_COLORS = { emerald: "#071c12", ocean: "#061524", purple: "#12091f" };
+
+    function escHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
 
     function applyTheme(theme) {
       if (!THEME_META_COLORS[theme]) theme = "emerald";
@@ -1078,7 +1091,10 @@ for i in range(1, 4):
     async function loadAdminPanel() {
       try {
         const res = await fetch("/api/admin/overview", { headers: authHeaders() });
-        if (!res.ok) return;
+        if (!res.ok) {
+          setAdminMsg("Yönetici verileri alınamadı (HTTP " + res.status + ").", false);
+          return;
+        }
         const data = await res.json();
         document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${new Date().toLocaleTimeString("tr-TR")}`;
         document.getElementById("dbStatusBox").innerHTML = data.db_connected
@@ -1090,8 +1106,8 @@ for i in range(1, 4):
           document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(maintenanceState.enabled));
           const stEl = document.getElementById("adminMaintStatus");
           if (maintenanceState.enabled) {
-            const remDays = Math.floor(maintenanceState.remaining_seconds / 86400);
-            const remHours = Math.floor((maintenanceState.remaining_seconds % 86400) / 3600);
+            const remDays = Math.floor((maintenanceState.remaining_seconds || 0) / 86400);
+            const remHours = Math.floor(((maintenanceState.remaining_seconds || 0) % 86400) / 3600);
             stEl.style.color = "#facc15";
             stEl.textContent = `🛠️ Açık • Kalan: ${remDays}g ${remHours}s (Bitiş: ${maintenanceState.end_date_tr})`;
           } else { stEl.style.color = "#4ade80"; stEl.textContent = "🟢 Kapalı (Site herkese açık)"; }
@@ -1099,37 +1115,56 @@ for i in range(1, 4):
           if (!msgField.value) msgField.value = maintenanceState.message || "";
         }
 
-        document.getElementById("statTotalUsers").textContent = data.total_users;
-        document.getElementById("statPlusUsers").textContent = data.plus_users;
-        document.getElementById("statAdminUsers").textContent = data.admin_users;
-        document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
+        const pendingReqs = Array.isArray(data.pending_requests) ? data.pending_requests : [];
+        const usersList = Array.isArray(data.users) ? data.users : [];
+        const myEmail = (currentUser?.email || "").toLowerCase();
+
+        document.getElementById("statTotalUsers").textContent = data.total_users ?? usersList.length;
+        document.getElementById("statPlusUsers").textContent = data.plus_users ?? 0;
+        document.getElementById("statAdminUsers").textContent = data.admin_users ?? 0;
+        document.getElementById("statPendingReqs").textContent = pendingReqs.length;
 
         const reqBox = document.getElementById("pendingReqsBox");
-        reqBox.innerHTML = data.pending_requests.length > 0
-          ? `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` + data.pending_requests.map(r =>
-              `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
+        reqBox.innerHTML = pendingReqs.length > 0
+          ? `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` + pendingReqs.map(r => {
+              const rEmail = escHtml(r.email || "");
+              const rEmailJs = String(r.email || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+              return `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span>${escHtml(r.name || "")} (${rEmail}) — <b>${escHtml(r.plan || "")}</b> (${escHtml(r.created_at || "")})</span>
                 <div style="display:flex; gap:6px;">
-                  <button class="btn btn-gold" onclick="adminTogglePlus('${r.email}', true)">⚡ Plus Ver</button>
-                  <button class="btn btn-danger" onclick="adminTogglePlus('${r.email}', false)">Reddet</button>
+                  <button class="btn btn-gold" onclick="adminTogglePlus('${rEmailJs}', true)">⚡ Plus Ver</button>
+                  <button class="btn btn-danger" onclick="adminTogglePlus('${rEmailJs}', false)">Reddet</button>
                 </div>
-              </div>`).join("") + `</div>`
+              </div>`;
+            }).join("") + `</div>`
           : "";
 
-        document.getElementById("adminUsersBody").innerHTML = data.users.map(u => {
-          const isProtected = u.is_root_admin || (u.email.toLowerCase() === currentUser.email.toLowerCase());
-          const roleLabel = u.is_root_admin ? "👑 Ana Admin" : (u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart"));
-          return `
-            <tr>
-              <td>${u.name}</td><td>${u.email}</td><td>${roleLabel}</td><td>${u.daily_used}</td>
-              <td><div class="row-actions">
-                ${u.is_plus ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>` : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>`}
-                ${isProtected ? "" : (u.is_admin ? `<button class="btn btn-danger" onclick="adminToggleAdmin('${u.email}', false)">⬇️ Adminlik Al</button>` : `<button class="btn btn-sky" onclick="adminToggleAdmin('${u.email}', true)">👑 Adminlik Ver</button>`)}
-                ${isProtected ? "" : `<button class="btn btn-danger" onclick="adminDeleteUser('${u.email}')">🗑️ Sil</button>`}
-              </div></td>
-            </tr>`;
-        }).join("");
-      } catch (e) {}
+        const tbody = document.getElementById("adminUsersBody");
+        if (usersList.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:16px;">Kayıtlı kullanıcı listesi boş.</td></tr>`;
+        } else {
+          tbody.innerHTML = usersList.map(u => {
+            const uEmailRaw = String(u.email || "");
+            const uEmailJs = uEmailRaw.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            const isProtected = Boolean(u.is_root_admin) || (uEmailRaw.toLowerCase() === myEmail);
+            const roleLabel = u.is_root_admin ? "👑 Ana Admin" : (u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart"));
+            return `
+              <tr>
+                <td>${escHtml(u.name || "-")}</td>
+                <td>${escHtml(uEmailRaw)}</td>
+                <td>${roleLabel}</td>
+                <td>${Number(u.daily_used || 0)}</td>
+                <td><div class="row-actions">
+                  ${u.is_plus ? `<button class="btn btn-danger" onclick="adminTogglePlus('${uEmailJs}', false)">🚫 Plus Al</button>` : `<button class="btn btn-gold" onclick="adminTogglePlus('${uEmailJs}', true)">⚡ Plus Ver</button>`}
+                  ${isProtected ? "" : (u.is_admin ? `<button class="btn btn-danger" onclick="adminToggleAdmin('${uEmailJs}', false)">⬇️ Adminlik Al</button>` : `<button class="btn btn-sky" onclick="adminToggleAdmin('${uEmailJs}', true)">👑 Adminlik Ver</button>`)}
+                  ${isProtected ? "" : `<button class="btn btn-danger" onclick="adminDeleteUser('${uEmailJs}')">🗑️ Sil</button>`}
+                </div></td>
+              </tr>`;
+          }).join("");
+        }
+      } catch (e) {
+        setAdminMsg("Kullanıcı listesi yüklenirken hata: " + e.message, false);
+      }
     }
 
     async function adminCreateUser() {
