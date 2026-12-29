@@ -8,6 +8,8 @@ import hmac
 import base64
 import hashlib
 import secrets
+import random
+from urllib.parse import quote
 from io import BytesIO
 from datetime import datetime, date, timezone, timedelta
 from dotenv import load_dotenv
@@ -16,6 +18,7 @@ from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from groq import Groq
+import requests
 import uvicorn
 
 try:
@@ -187,7 +190,7 @@ def save_store(store_key: str, file_path: str, data):
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
-# --- BAKIM MODU (SUNUCU KAPALISA BİLE SAYIM DEVAM EDER) ---
+# --- BAKIM MODU ---
 def get_maintenance_state() -> dict:
     settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {})
     m = settings.get("maintenance", {}) if isinstance(settings, dict) else {}
@@ -220,7 +223,7 @@ def check_maintenance_for_user(user: dict):
         )
 
 
-# --- DOĞAL SESLENDİRME (EDGE-TTS NEURAL + GTTS YEDEK) ---
+# --- DOĞAL SESLENDİRME ---
 def clean_text_for_tts(text: str) -> str:
     cleaned = re.sub(r"```[\s\S]*?```", " Kod bloğu ekranda gösterildi. ", text)
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
@@ -260,6 +263,49 @@ async def text_to_speech_b64(text: str, voice_name: str = "tr-TR-EmelNeural"):
         except Exception as e:
             print(f"gTTS hatası: {e}")
     return None
+
+
+# --- GÖRSEL ÜRETİCİ ---
+def enhance_image_prompt(tr_prompt: str) -> str:
+    try:
+        res = client.chat.completions.create(
+            model=FIXED_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Translate the user's image description into a concise, vivid English prompt "
+                        "suitable for an AI image generator. Output ONLY the English prompt, nothing else."
+                    )
+                },
+                {"role": "user", "content": tr_prompt}
+            ],
+            stream=False
+        )
+        en_prompt = res.choices[0].message.content.strip().strip('"')
+        if en_prompt:
+            return en_prompt
+    except Exception as e:
+        print(f"Prompt geliştirme hatası: {e}")
+    return tr_prompt
+
+
+def fetch_generated_image(prompt: str, aspect: str = "square"):
+    size_map = {
+        "square": (1024, 1024),
+        "landscape": (1024, 640),
+        "portrait": (640, 1024)
+    }
+    w, h = size_map.get(aspect, (1024, 1024))
+    en_prompt = enhance_image_prompt(prompt)
+    seed = random.randint(1, 999999)
+    url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?width={w}&height={h}&nologo=true&seed={seed}"
+    resp = requests.get(url, timeout=45, headers={"User-Agent": "VektorAI/1.0"})
+    if resp.status_code != 200 or not resp.content:
+        raise HTTPException(status_code=502, detail="Görsel servisi şu an yanıt vermiyor. Lütfen tekrar deneyin.")
+    mime = resp.headers.get("content-type", "image/jpeg").split(";")[0]
+    b64 = base64.b64encode(resp.content).decode("utf-8")
+    return b64, mime, en_prompt
 
 
 # --- ZİYARETÇİ VE IP KAYDI ---
@@ -344,6 +390,20 @@ def get_user_chats(email: str):
         all_data[email] = {"Sohbet 1": []}
         save_store(CHATS_KEY, CHATS_FILE, all_data)
     return all_data, all_data[email]
+
+
+def make_unique_chat_title(existing_names: set, base_title: str) -> str:
+    clean = re.sub(r"\s+", " ", base_title).strip().strip(".,!?;:")
+    if len(clean) > 34:
+        clean = clean[:34].rsplit(" ", 1)[0].strip() + "..."
+    if not clean:
+        clean = "Yeni Sohbet"
+    candidate = clean
+    idx = 2
+    while candidate in existing_names:
+        candidate = f"{clean} ({idx})"
+        idx += 1
+    return candidate
 
 
 def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: str = "google"):
@@ -513,6 +573,16 @@ class PlusCodeRequest(BaseModel):
 
 class PlusPlanRequest(BaseModel):
     plan: str
+
+
+class RenameChatRequest(BaseModel):
+    old_name: str
+    new_name: str
+
+
+class ImageGenRequest(BaseModel):
+    prompt: str
+    aspect: str = "square"
 
 
 class AdminTogglePlusRequest(BaseModel):
@@ -754,7 +824,7 @@ def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
     return {"message": f"{req.plan} plan talebiniz alındı! Yönetici onayladığında Plus otomatik açılacaktır."}
 
 
-# --- ADMIN PANELİ & BAKIM MODU ---
+# --- ADMIN PANELİ, YEDEKLEME & BAKIM MODU ---
 @app.get("/api/admin/overview")
 def admin_overview(user: dict = Depends(get_current_user)):
     require_admin(user)
@@ -770,6 +840,61 @@ def admin_overview(user: dict = Depends(get_current_user)):
         "pending_requests": [r for r in reqs if r.get("status") == "pending"],
         "users": sorted(user_list, key=lambda x: (not x["is_admin"], not x["is_plus"], x["email"]))
     }
+
+
+@app.get("/api/admin/backup")
+def admin_download_backup(user: dict = Depends(get_current_user)):
+    require_admin(user)
+    backup_payload = {
+        "app": APP_NAME,
+        "exported_at": datetime.now(TR_TZ).isoformat(),
+        "users": load_store(USERS_KEY, USERS_FILE, {}),
+        "user_chats": load_store(CHATS_KEY, CHATS_FILE, {}),
+        "plus_requests": load_store(REQUESTS_KEY, REQUESTS_FILE, []),
+        "visitor_logs": load_store(LOGS_KEY, LOGS_FILE, []),
+        "app_settings": load_store(SETTINGS_KEY, SETTINGS_FILE, {})
+    }
+    raw_json = json.dumps(backup_payload, ensure_ascii=False, indent=2)
+    filename = f"vektor-ai-yedek-{datetime.now(TR_TZ).strftime('%Y-%m-%d')}.json"
+    return Response(
+        content=raw_json,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+
+@app.post("/api/admin/restore")
+async def admin_restore_backup(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    require_admin(user)
+    try:
+        raw = await file.read()
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Geçersiz yedek dosyası formatı.")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Yedek dosyası okunamadı: {e}")
+
+    restored_parts = []
+    if isinstance(payload.get("users"), dict):
+        save_store(USERS_KEY, USERS_FILE, payload["users"])
+        restored_parts.append(f"{len(payload['users'])} kullanıcı")
+    if isinstance(payload.get("user_chats"), dict):
+        save_store(CHATS_KEY, CHATS_FILE, payload["user_chats"])
+        restored_parts.append(f"{len(payload['user_chats'])} sohbet arşivi")
+    if isinstance(payload.get("plus_requests"), list):
+        save_store(REQUESTS_KEY, REQUESTS_FILE, payload["plus_requests"])
+        restored_parts.append(f"{len(payload['plus_requests'])} Plus talebi")
+    if isinstance(payload.get("visitor_logs"), list):
+        save_store(LOGS_KEY, LOGS_FILE, payload["visitor_logs"])
+        restored_parts.append(f"{len(payload['visitor_logs'])} IP kaydı")
+    if isinstance(payload.get("app_settings"), dict):
+        save_store(SETTINGS_KEY, SETTINGS_FILE, payload["app_settings"])
+        restored_parts.append("site ayarları")
+
+    if not restored_parts:
+        raise HTTPException(status_code=400, detail="Yedek dosyasında geri yüklenecek geçerli veri bulunamadı.")
+
+    return {"message": "✅ Geri yüklendi: " + ", ".join(restored_parts) + "."}
 
 
 @app.post("/api/admin/maintenance")
@@ -937,6 +1062,29 @@ def create_chat(user: dict = Depends(get_current_user)):
     return {"new_chat": new_name, "chats": user_chats}
 
 
+@app.put("/api/chats/rename")
+def rename_chat(req: RenameChatRequest, user: dict = Depends(get_current_user)):
+    old_name = req.old_name.strip()
+    new_name = re.sub(r"\s+", " ", req.new_name).strip()[:60]
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Yeni sohbet adı boş olamaz.")
+
+    all_data, user_chats = get_user_chats(user["email"])
+    if old_name not in user_chats:
+        raise HTTPException(status_code=404, detail="Sohbet bulunamadı.")
+    if new_name == old_name:
+        return {"chats": user_chats, "active_chat": old_name}
+    if new_name in user_chats:
+        raise HTTPException(status_code=400, detail="Bu isimde zaten bir sohbet var.")
+
+    new_dict = {}
+    for k, v in user_chats.items():
+        new_dict[new_name if k == old_name else k] = v
+    all_data[user["email"]] = new_dict
+    save_store(CHATS_KEY, CHATS_FILE, all_data)
+    return {"chats": new_dict, "active_chat": new_name}
+
+
 @app.delete("/api/chats/{chat_name}")
 def delete_chat(chat_name: str, user: dict = Depends(get_current_user)):
     all_data, user_chats = get_user_chats(user["email"])
@@ -971,6 +1119,19 @@ def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
         media_type="text/markdown",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
+
+
+# --- GÖRSEL ÜRETİCİ API ---
+@app.post("/api/image/generate")
+def generate_image_endpoint(req: ImageGenRequest, request: Request, user: dict = Depends(get_current_user)):
+    check_maintenance_for_user(user)
+    require_plus(user)
+    prompt = req.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Lütfen çizilmesini istediğiniz görseli yazın.")
+    b64, mime, en_prompt = fetch_generated_image(prompt, req.aspect)
+    log_visitor(request, "Görsel Üretildi", user["email"], user["name"])
+    return {"image_b64": b64, "mime": mime, "enhanced_prompt": en_prompt}
 
 
 # --- SES, SOHBET, PYTHON, QUIZ ---
@@ -1018,6 +1179,7 @@ async def chat_endpoint(
     if chat_name not in user_chats:
         user_chats[chat_name] = []
 
+    is_first_message = len(user_chats[chat_name]) == 0
     display_parts = []
     file_context = ""
 
@@ -1074,6 +1236,16 @@ async def chat_endpoint(
         meta_text = f"⏱️ {elapsed}s | {active_model}"
 
         user_chats[chat_name].append({"role": "assistant", "content": reply, "meta": meta_text})
+
+        final_chat_name = chat_name
+        if is_first_message and re.match(r"^Sohbet \d+$", chat_name):
+            auto_title = make_unique_chat_title(set(user_chats.keys()), prompt)
+            new_dict = {}
+            for k, v in user_chats.items():
+                new_dict[auto_title if k == chat_name else k] = v
+            user_chats = new_dict
+            final_chat_name = auto_title
+
         all_data[user["email"]] = user_chats
         save_store(CHATS_KEY, CHATS_FILE, all_data)
 
@@ -1086,6 +1258,8 @@ async def chat_endpoint(
             "reply": reply,
             "meta": meta_text,
             "audio_b64": audio_b64,
+            "active_chat": final_chat_name,
+            "chats": user_chats,
             "user": public_user_info(updated_user)
         }
     except Exception as e:
