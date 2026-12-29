@@ -622,7 +622,7 @@ class QuizRequest(BaseModel):
     topic: str
 
 
-# --- SAYFALAR VE PWA DOSYALARI ---
+# --- SAYFALAR, SEO VE PWA DOSYALARI ---
 @app.get("/", response_class=HTMLResponse)
 def serve_home(request: Request):
     log_visitor(request, "Site Açılışı")
@@ -631,6 +631,33 @@ def serve_home(request: Request):
         return HTMLResponse("<h3>static/index.html bulunamadı.</h3>", status_code=404)
     with open(index_path, "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
+
+
+@app.get("/robots.txt")
+def serve_robots():
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /takip\n"
+        "Sitemap: https://eymenkenan.com.tr/sitemap.xml\n"
+    )
+    return Response(content=content, media_type="text/plain")
+
+
+@app.get("/sitemap.xml")
+def serve_sitemap():
+    today = datetime.now(TR_TZ).strftime("%Y-%m-%d")
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://eymenkenan.com.tr/</loc>
+    <lastmod>{today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>"""
+    return Response(content=xml, media_type="application/xml")
 
 
 @app.get("/takip", response_class=HTMLResponse)
