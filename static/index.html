@@ -160,8 +160,8 @@
 
     /* Sidebar */
     .sidebar {
-      width: 280px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
-      display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow-y: auto; flex-shrink: 0; z-index: 50;
+      width: 285px; background: var(--bg-sidebar); border-right: 1px solid var(--border-green);
+      display: flex; flex-direction: column; padding: 18px; gap: 11px; overflow-y: auto; flex-shrink: 0; z-index: 50;
     }
     .sidebar-top { display: flex; align-items: center; justify-content: space-between; }
     .brand { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
@@ -185,8 +185,17 @@
     .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; font-weight: 600; }
     .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
     .btn-full { width: 100%; text-align: left; }
-    .chat-item { margin-bottom: 6px; }
+
+    /* Chat List Item + Rename */
+    .chat-row-item { display: flex; gap: 5px; align-items: center; margin-bottom: 6px; }
+    .chat-item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
     .chat-item.active { background: var(--bg-active-chat); border-color: var(--accent-light); }
+    .rename-btn {
+      background: var(--bg-card); border: 1px solid var(--border-green); color: var(--text-muted);
+      width: 30px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 12px; flex-shrink: 0;
+    }
+    .rename-btn:hover { background: var(--bg-hover); color: var(--text-main); }
+
     .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 
     /* Profile Card */
@@ -230,7 +239,7 @@
       border: 1px solid var(--border-green); background: var(--bg-card); white-space: nowrap; cursor: pointer;
     }
 
-    .tabs { display: flex; gap: 8px; padding: 6px 24px 0; border-bottom: 1px solid var(--border-green); overflow-x: auto; scrollbar-width: none; }
+    .tabs { display: flex; gap: 6px; padding: 6px 24px 0; border-bottom: 1px solid var(--border-green); overflow-x: auto; scrollbar-width: none; }
     .tabs::-webkit-scrollbar { display: none; }
     .tab-btn {
       background: transparent; border: none; color: var(--text-muted); padding: 10px 14px;
@@ -247,6 +256,7 @@
     .msg.user { align-self: flex-end; background: var(--bg-user-msg); border: 1px solid var(--border-green); }
     .msg.assistant { align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border-green); }
     .msg .meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; opacity: 0.8; }
+    .msg img.gen-img { max-width: 100%; border-radius: 12px; margin-top: 8px; border: 1px solid var(--border-green); display: block; }
 
     .quick-row { display: flex; gap: 8px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
     .quick-row::-webkit-scrollbar { display: none; }
@@ -283,6 +293,12 @@
       display: none; flex-direction: column; gap: 12px; z-index: 25; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
     }
     .attach-menu.open { display: flex; }
+
+    /* Image Generator */
+    .img-gen-preview {
+      max-width: 520px; width: 100%; border-radius: 14px; border: 1px solid var(--border-green);
+      display: block; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
 
     /* Pricing Modal */
     .modal-bg {
@@ -370,20 +386,18 @@
 </head>
 <body>
 
-  <!-- BAKIM MODU EKRANI (7 GÜNLÜK SAYAÇ) -->
+  <!-- BAKIM MODU EKRANI -->
   <div id="maintenanceScreen" class="maint-screen">
     <div class="maint-card">
       <div class="maint-badge">🛠️ Bakım Modu Aktif</div>
       <div class="maint-title">⚡ Vektor AI Güncelleniyor</div>
       <div id="maintScreenMsg" class="maint-msg">Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!</div>
-
       <div class="countdown-grid">
         <div class="cd-box"><div id="cdDays" class="cd-num">07</div><div class="cd-lbl">Gün</div></div>
         <div class="cd-box"><div id="cdHours" class="cd-num">00</div><div class="cd-lbl">Saat</div></div>
         <div class="cd-box"><div id="cdMins" class="cd-num">00</div><div class="cd-lbl">Dakika</div></div>
         <div class="cd-box"><div id="cdSecs" class="cd-num">00</div><div class="cd-lbl">Saniye</div></div>
       </div>
-
       <div id="maintEndDate" style="font-size:12px; color:var(--text-muted);"></div>
       <button class="admin-bypass-link" onclick="showLoginFromMaintenance()">🔐 Yönetici Girişi</button>
     </div>
@@ -394,12 +408,10 @@
     <div class="login-card">
       <div class="login-logo">⚡ Vektor AI</div>
       <div class="login-sub">Akıllı Çalışma, Kodlama ve Öğrenme Platformu</div>
-
       <div class="auth-tabs">
         <button id="tabLoginBtn" class="auth-tab active" onclick="switchAuthMode('login')">Giriş Yap</button>
         <button id="tabRegisterBtn" class="auth-tab" onclick="switchAuthMode('register')">Kayıt Ol</button>
       </div>
-
       <form id="authForm" class="auth-form" onsubmit="submitAuthForm(event)">
         <input id="authName" class="text-field" type="text" placeholder="Ad Soyad" style="display:none;" />
         <input id="authEmail" class="text-field" type="email" placeholder="E-posta / Gmail adresiniz" required />
@@ -411,7 +423,6 @@
         <div id="authError" class="auth-error"></div>
         <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:11px;">Giriş Yap</button>
       </form>
-
       <div id="googleDivider" class="or-line">veya</div>
       <div id="googleBtnContainer" style="display:flex; justify-content:center;"></div>
     </div>
@@ -424,7 +435,6 @@
         <h3>⚡ Vektor AI Planlar &amp; Fiyatlandırma</h3>
         <button class="btn" onclick="closePlusModal()">✕</button>
       </div>
-
       <div class="pricing-grid">
         <div class="price-card">
           <h4>Standart</h4>
@@ -432,26 +442,24 @@
           <ul class="plus-list">
             <li>✅ Günlük 15 mesaj hakkı</li>
             <li>✅ Canlı Python çalıştırıcı</li>
-            <li>✅ Çoklu sohbet desteği</li>
-            <li>❌ Fotoğraf analizi</li>
+            <li>✅ Çoklu sohbet, adlandırma &amp; arama</li>
+            <li>❌ Görsel üretme &amp; analiz</li>
             <li>❌ Sesli konuşma &amp; Quiz</li>
           </ul>
           <button class="btn" disabled>Mevcut Ücretsiz Plan</button>
         </div>
-
         <div class="price-card featured">
           <h4>⚡ Plus Aylık</h4>
           <div class="price-tag"><span id="priceMonthly">₺149</span> <span>/ ay</span></div>
           <ul class="plus-list">
             <li>✅ Sınırsız günlük mesaj</li>
-            <li>✅ Fotoğraf analizi</li>
+            <li>✅ Görsel çizim üretici &amp; analiz</li>
             <li>✅ Doğal sesli konuşma &amp; okuma</li>
             <li>✅ AI Python hata ayıklama</li>
             <li>✅ Dinamik AI Quiz &amp; .md indir</li>
           </ul>
           <button class="btn btn-gold" onclick="selectPlusPlan('Aylık Plus')">Aylık Plus Seç</button>
         </div>
-
         <div class="price-card featured">
           <h4>🏆 Plus Yıllık <span style="font-size:11px; color:#4ade80;">(%28 İndirim)</span></h4>
           <div class="price-tag"><span id="priceYearly">₺1.290</span> <span>/ yıl</span></div>
@@ -464,7 +472,6 @@
           <button class="btn btn-primary" onclick="selectPlusPlan('Yıllık Plus')">Yıllık Plus Seç</button>
         </div>
       </div>
-
       <div class="divider"></div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <input id="plusCodeInput" class="text-field" type="text" placeholder="Varsa aktivasyon kodunuzu girin..." style="flex:1; min-width:180px;" />
@@ -521,6 +528,7 @@
 
       <div class="divider"></div>
       <div style="font-weight: 600;">💬 Sohbetler</div>
+      <input id="chatSearchInput" class="text-field" type="text" placeholder="🔍 Sohbetlerde ara..." style="padding:7px 10px; font-size:13px;" oninput="renderSidebar()" />
       <div class="btn-row">
         <button class="btn" style="flex:1" onclick="createChat()">➕ Yeni</button>
         <button class="btn" style="flex:1" onclick="deleteActiveChat()">🗑️ Sil</button>
@@ -555,6 +563,7 @@
 
       <div class="tabs">
         <button class="tab-btn active" onclick="switchTab('chat', this)">💬 Sohbet</button>
+        <button class="tab-btn" onclick="switchTab('image', this)">🎨 Görsel</button>
         <button class="tab-btn" onclick="switchTab('python', this)">💻 Python</button>
         <button class="tab-btn" onclick="switchTab('quiz', this)">🏆 Quiz</button>
         <button id="adminTabBtn" class="tab-btn" style="display:none;" onclick="switchTab('admin', this)">👑 Yönetim</button>
@@ -581,7 +590,7 @@
 
           <div class="pill-bar">
             <button class="icon-btn" title="Dosya / Fotoğraf Ekle" onclick="toggleAttachMenu()">➕</button>
-            <input id="chatInput" class="pill-input" type="text" placeholder="Soru sorun..." onkeydown="if(event.key==='Enter') sendMessage()" />
+            <input id="chatInput" class="pill-input" type="text" placeholder="Soru sorun veya /gorsel ... yazın" onkeydown="if(event.key==='Enter') sendMessage()" />
             <select id="personaSelect" class="pill-select">
               <option value="Genel Asistan">Genel</option>
               <option value="Matematik Hocası">Matematik</option>
@@ -594,7 +603,25 @@
         </div>
       </section>
 
-      <!-- 2. SEKME: PYTHON -->
+      <!-- 2. SEKME: GÖRSEL / ÇİZİM ÜRETİCİ -->
+      <section id="tab-image" class="tab-content">
+        <div class="scroll-pane">
+          <h3>🎨 Yapay Zeka Görsel &amp; Çizim Üretici <span style="font-size:12px; color:#facc15;">(Plus)</span></h3>
+          <textarea id="imgGenPrompt" class="code-box" style="height:105px; font-family:inherit;" placeholder="Örn: Uzayda çay içen sevimli bir kedi, dijital illüstrasyon, parlak renkler"></textarea>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <select id="imgGenAspect" class="select-field" style="width:auto; min-width:170px;">
+              <option value="square">⬜ Kare (1:1)</option>
+              <option value="landscape">▬ Yatay (16:10)</option>
+              <option value="portrait">▮ Dikey (10:16)</option>
+            </select>
+            <button class="btn btn-primary" onclick="generateImage()">✨ Görsel Oluştur</button>
+          </div>
+          <div id="imgGenStatus"></div>
+          <div id="imgGenResult" style="display:flex; flex-direction:column; gap:10px; align-items:flex-start;"></div>
+        </div>
+      </section>
+
+      <!-- 3. SEKME: PYTHON -->
       <section id="tab-python" class="tab-content">
         <div class="scroll-pane">
           <h3>💻 Canlı Python Kod Derleyicisi</h3>
@@ -609,7 +636,7 @@ for i in range(1, 4):
         </div>
       </section>
 
-      <!-- 3. SEKME: QUIZ -->
+      <!-- 4. SEKME: QUIZ -->
       <section id="tab-quiz" class="tab-content">
         <div class="scroll-pane">
           <h3>🏆 Dinamik AI Bilişim Yarışması <span style="font-size:12px; color:#facc15;">(Plus)</span></h3>
@@ -629,7 +656,7 @@ for i in range(1, 4):
         </div>
       </section>
 
-      <!-- 4. SEKME: ADMIN PANELİ -->
+      <!-- 5. SEKME: ADMIN PANELİ -->
       <section id="tab-admin" class="tab-content">
         <div class="scroll-pane">
           <div class="admin-header-row">
@@ -642,7 +669,21 @@ for i in range(1, 4):
 
           <div id="dbStatusBox"></div>
 
-          <!-- BAKIM MODU KONTROLÜ -->
+          <!-- YEDEK İNDİR / GERİ YÜKLE (NEON GEÇİŞİ) -->
+          <div class="admin-card">
+            <div style="font-weight:700; font-size:14px;">💾 Veritabanı Yedekleme &amp; Neon'a Taşıma</div>
+            <div style="font-size:12px; color:var(--text-muted);">
+              Tüm kullanıcı hesaplarını, sohbetleri, Plus taleplerini, IP kayıtlarını ve bakım ayarlarını tek dosya olarak indirip yeni veritabanına yükleyebilirsiniz.
+            </div>
+            <div class="admin-action-bar">
+              <button class="btn btn-primary" onclick="downloadBackup()">📥 Yedeği İndir (.json)</button>
+              <label class="btn btn-gold" style="cursor:pointer;">
+                📤 Yedek Geri Yükle (.json)
+                <input id="restoreFileInput" type="file" accept=".json" style="display:none;" onchange="restoreBackup(this)" />
+              </label>
+            </div>
+          </div>
+
           <div class="admin-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <span style="font-weight:700; font-size:14px;">🛠️ Bakım Modu (7 Günlük Kalıcı Sayaç)</span>
@@ -662,7 +703,6 @@ for i in range(1, 4):
             <div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div>
           </div>
 
-          <!-- HESAP EKLEME -->
           <div class="admin-card">
             <div style="font-weight:700; font-size:14px;">➕ Yeni Hesap Ekle</div>
             <div class="admin-grid">
@@ -695,19 +735,12 @@ for i in range(1, 4):
 
   <script>
     // Tema Seçici (Varsayılan: Zümrüt Yeşili)
-    const THEME_META_COLORS = {
-      emerald: "#071c12",
-      ocean: "#061524",
-      purple: "#12091f"
-    };
+    const THEME_META_COLORS = { emerald: "#071c12", ocean: "#061524", purple: "#12091f" };
 
     function applyTheme(theme) {
       if (!THEME_META_COLORS[theme]) theme = "emerald";
-      if (theme === "emerald") {
-        document.documentElement.removeAttribute("data-theme");
-      } else {
-        document.documentElement.setAttribute("data-theme", theme);
-      }
+      if (theme === "emerald") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", theme);
       localStorage.setItem("vektor_theme", theme);
       const meta = document.getElementById("themeColorMeta");
       if (meta) meta.setAttribute("content", THEME_META_COLORS[theme]);
@@ -715,16 +748,12 @@ for i in range(1, 4):
         btn.classList.toggle("active", btn.getAttribute("data-theme-btn") === theme);
       });
     }
-
-    // Sayfa açılır açılmaz kayıtlı temayı uygula
     applyTheme(localStorage.getItem("vektor_theme") || "emerald");
 
-    // PWA Service Worker & Ana Ekrana Ekle
+    // PWA
     let deferredInstallPrompt = null;
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      });
+      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
     }
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
@@ -747,10 +776,7 @@ for i in range(1, 4):
       const tabTok = sessionStorage.getItem("vektor_token");
       if (tabTok) return tabTok;
       const savedTok = localStorage.getItem("vektor_token");
-      if (savedTok) {
-        sessionStorage.setItem("vektor_token", savedTok);
-        return savedTok;
-      }
+      if (savedTok) { sessionStorage.setItem("vektor_token", savedTok); return savedTok; }
       return "";
     }
 
@@ -779,19 +805,13 @@ for i in range(1, 4):
       document.getElementById("maintenanceScreen").classList.add("open");
       document.getElementById("maintScreenMsg").textContent = m.message || "Site şu an bakımdadır.";
       document.getElementById("maintEndDate").textContent = m.end_date_tr ? `Planlanan açılış: ${m.end_date_tr} (TSİ)` : "";
-
       if (countdownTimer) clearInterval(countdownTimer);
       const tick = () => {
-        const nowSec = Math.floor(Date.now() / 1000);
-        const rem = Math.max(0, (m.end_timestamp || 0) - nowSec);
-        const d = Math.floor(rem / 86400);
-        const h = Math.floor((rem % 86400) / 3600);
-        const min = Math.floor((rem % 3600) / 60);
-        const s = rem % 60;
-        document.getElementById("cdDays").textContent = pad2(d);
-        document.getElementById("cdHours").textContent = pad2(h);
-        document.getElementById("cdMins").textContent = pad2(min);
-        document.getElementById("cdSecs").textContent = pad2(s);
+        const rem = Math.max(0, (m.end_timestamp || 0) - Math.floor(Date.now() / 1000));
+        document.getElementById("cdDays").textContent = pad2(Math.floor(rem / 86400));
+        document.getElementById("cdHours").textContent = pad2(Math.floor((rem % 86400) / 3600));
+        document.getElementById("cdMins").textContent = pad2(Math.floor((rem % 3600) / 60));
+        document.getElementById("cdSecs").textContent = pad2(rem % 60);
       };
       tick();
       countdownTimer = setInterval(tick, 1000);
@@ -807,28 +827,18 @@ for i in range(1, 4):
       document.getElementById("sidebar").classList.add("open");
       document.getElementById("sidebarBackdrop").classList.add("open");
     }
-
     function closeSidebar() {
       document.getElementById("sidebar").classList.remove("open");
       document.getElementById("sidebarBackdrop").classList.remove("open");
     }
-
-    function authHeaders(extra = {}) {
-      return { ...extra, Authorization: "Bearer " + authToken };
-    }
+    function authHeaders(extra = {}) { return { ...extra, Authorization: "Bearer " + authToken }; }
 
     function saveSession(token, email, remember) {
       authToken = token;
       sessionStorage.setItem("vektor_token", token);
-      if (remember) {
-        localStorage.setItem("vektor_token", token);
-        localStorage.setItem("vektor_saved_email", email);
-      } else {
-        localStorage.removeItem("vektor_token");
-        localStorage.removeItem("vektor_saved_email");
-      }
+      if (remember) { localStorage.setItem("vektor_token", token); localStorage.setItem("vektor_saved_email", email); }
+      else { localStorage.removeItem("vektor_token"); localStorage.removeItem("vektor_saved_email"); }
     }
-
     function clearTabSession() {
       authToken = "";
       sessionStorage.removeItem("vektor_token");
@@ -856,16 +866,9 @@ for i in range(1, 4):
       const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
       const payload = authMode === "register" ? { name, email, password, remember } : { email, password, remember };
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await res.json();
-      if (!res.ok) {
-        errEl.textContent = data.detail || "İşlem başarısız.";
-        return;
-      }
+      if (!res.ok) { errEl.textContent = data.detail || "İşlem başarısız."; return; }
       saveSession(data.token, data.user.email, remember);
       enterApp(data.user);
     }
@@ -874,23 +877,13 @@ for i in range(1, 4):
       if (appConfig.google_client_id) {
         const tryInitGoogle = () => {
           if (window.google && google.accounts && google.accounts.id) {
-            google.accounts.id.initialize({
-              client_id: appConfig.google_client_id,
-              callback: handleGoogleCredential
-            });
+            google.accounts.id.initialize({ client_id: appConfig.google_client_id, callback: handleGoogleCredential });
             document.getElementById("googleBtnContainer").innerHTML = "";
-            google.accounts.id.renderButton(
-              document.getElementById("googleBtnContainer"),
-              { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" }
-            );
-          } else {
-            setTimeout(tryInitGoogle, 200);
-          }
+            google.accounts.id.renderButton(document.getElementById("googleBtnContainer"), { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
+          } else setTimeout(tryInitGoogle, 200);
         };
         tryInitGoogle();
-      } else {
-        document.getElementById("googleDivider").style.display = "none";
-      }
+      } else document.getElementById("googleDivider").style.display = "none";
     }
 
     async function initApp() {
@@ -898,9 +891,7 @@ for i in range(1, 4):
       if (savedEmail) document.getElementById("authEmail").value = savedEmail;
       const savedVoice = localStorage.getItem("vektor_voice");
       if (savedVoice) document.getElementById("voiceSelect").value = savedVoice;
-      document.getElementById("voiceSelect").addEventListener("change", (e) => {
-        localStorage.setItem("vektor_voice", e.target.value);
-      });
+      document.getElementById("voiceSelect").addEventListener("change", (e) => localStorage.setItem("vektor_voice", e.target.value));
 
       try {
         const cfgRes = await fetch("/api/config");
@@ -910,9 +901,7 @@ for i in range(1, 4):
           document.getElementById("priceMonthly").textContent = appConfig.pricing.monthly;
           document.getElementById("priceYearly").textContent = appConfig.pricing.yearly;
         }
-      } catch (e) {
-        console.warn("Config alınamadı:", e);
-      }
+      } catch (e) {}
 
       if (authToken) {
         try {
@@ -927,16 +916,10 @@ for i in range(1, 4):
             localStorage.removeItem("vektor_token");
             authToken = "";
           }
-        } catch (e) {
-          console.warn("Geçici bağlantı hatası:", e);
-        }
+        } catch (e) {}
       }
 
-      if (maintenanceState && maintenanceState.enabled) {
-        showMaintenanceOverlay(maintenanceState);
-        return;
-      }
-
+      if (maintenanceState && maintenanceState.enabled) { showMaintenanceOverlay(maintenanceState); return; }
       document.getElementById("loginScreen").style.display = "flex";
       initGoogleButton();
     }
@@ -944,35 +927,22 @@ for i in range(1, 4):
     async function handleGoogleCredential(response) {
       const remember = document.getElementById("rememberMe").checked;
       const res = await fetch("/api/auth/google", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential: response.credential, remember })
       });
       const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("authError").textContent = data.detail || "Google girişi başarısız.";
-        return;
-      }
+      if (!res.ok) { document.getElementById("authError").textContent = data.detail || "Google girişi başarısız."; return; }
       saveSession(data.token, data.user.email, remember);
       enterApp(data.user);
     }
 
-    function logout() {
-      stopAdminPolling();
-      clearTabSession();
-      currentUser = null;
-      location.reload();
-    }
+    function logout() { stopAdminPolling(); clearTabSession(); currentUser = null; location.reload(); }
 
     function updateUserUI(user) {
       currentUser = user;
       document.getElementById("userName").textContent = user.name;
       const avatar = document.getElementById("userAvatar");
-      if (user.picture) {
-        avatar.innerHTML = `<img src="${user.picture}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`;
-      } else {
-        avatar.textContent = (user.name || "U")[0].toUpperCase();
-      }
+      avatar.innerHTML = user.picture ? `<img src="${user.picture}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />` : (user.name || "U")[0].toUpperCase();
       const badge = document.getElementById("userPlanBadge");
       const adminBadge = document.getElementById("adminBadge");
       const adminTabBtn = document.getElementById("adminTabBtn");
@@ -1004,10 +974,7 @@ for i in range(1, 4):
     }
 
     async function enterApp(user) {
-      if (maintenanceState && maintenanceState.enabled && !user.is_admin) {
-        showMaintenanceOverlay(maintenanceState);
-        return;
-      }
+      if (maintenanceState && maintenanceState.enabled && !user.is_admin) { showMaintenanceOverlay(maintenanceState); return; }
       if (countdownTimer) clearInterval(countdownTimer);
       document.getElementById("maintenanceScreen").classList.remove("open");
       document.getElementById("loginScreen").style.display = "none";
@@ -1017,26 +984,13 @@ for i in range(1, 4):
       await loadChats();
     }
 
-    function openPlusModal() {
-      document.getElementById("plusMsg").textContent = "";
-      document.getElementById("plusModal").classList.add("open");
-    }
-
-    function closePlusModal() {
-      document.getElementById("plusModal").classList.remove("open");
-    }
+    function openPlusModal() { document.getElementById("plusMsg").textContent = ""; document.getElementById("plusModal").classList.add("open"); }
+    function closePlusModal() { document.getElementById("plusModal").classList.remove("open"); }
 
     async function selectPlusPlan(planName) {
-      if (appConfig.pricing && appConfig.pricing.payment_url) {
-        window.open(appConfig.pricing.payment_url, "_blank");
-        return;
-      }
+      if (appConfig.pricing && appConfig.pricing.payment_url) { window.open(appConfig.pricing.payment_url, "_blank"); return; }
       const msg = document.getElementById("plusMsg");
-      const res = await fetch("/api/plus/request", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ plan: planName })
-      });
+      const res = await fetch("/api/plus/request", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ plan: planName }) });
       const data = await res.json();
       msg.style.color = res.ok ? "#4ade80" : "#f87171";
       msg.textContent = data.message || data.detail || "Talep gönderilemedi.";
@@ -1045,52 +999,72 @@ for i in range(1, 4):
     async function activatePlus() {
       const code = document.getElementById("plusCodeInput").value.trim();
       const msg = document.getElementById("plusMsg");
-      const res = await fetch("/api/plus/activate", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ code })
-      });
+      const res = await fetch("/api/plus/activate", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ code }) });
       const data = await res.json();
-      if (!res.ok) {
-        msg.style.color = "#f87171";
-        msg.textContent = data.detail || "Hatalı kod.";
-        return;
-      }
+      if (!res.ok) { msg.style.color = "#f87171"; msg.textContent = data.detail || "Hatalı kod."; return; }
       msg.style.color = "#4ade80";
       msg.textContent = data.message;
       updateUserUI(data.user);
       setTimeout(closePlusModal, 900);
     }
 
-    function startAdminPolling() {
-      stopAdminPolling();
-      loadAdminPanel();
-      adminPollTimer = setInterval(loadAdminPanel, 5000);
-    }
+    // --- ADMIN & YEDEKLEME ---
+    function startAdminPolling() { stopAdminPolling(); loadAdminPanel(); adminPollTimer = setInterval(loadAdminPanel, 5000); }
+    function stopAdminPolling() { if (adminPollTimer) { clearInterval(adminPollTimer); adminPollTimer = null; } }
+    function setAdminMsg(text, ok = true) { const el = document.getElementById("adminActionMsg"); el.style.color = ok ? "#4ade80" : "#f87171"; el.textContent = text; }
 
-    function stopAdminPolling() {
-      if (adminPollTimer) {
-        clearInterval(adminPollTimer);
-        adminPollTimer = null;
+    async function downloadBackup() {
+      try {
+        const res = await fetch("/api/admin/backup", { headers: authHeaders() });
+        if (!res.ok) {
+          const err = await res.json();
+          setAdminMsg(err.detail || "Yedek indirilemedi.", false);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const today = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `vektor-ai-yedek-${today}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setAdminMsg("📥 Yedek dosyası indirildi! Şimdi Neon DATABASE_URL bağlayıp geri yükleyebilirsin.", true);
+      } catch (e) {
+        setAdminMsg("Yedek indirme hatası: " + e.message, false);
       }
     }
 
-    function setAdminMsg(text, ok = true) {
-      const el = document.getElementById("adminActionMsg");
-      el.style.color = ok ? "#4ade80" : "#f87171";
-      el.textContent = text;
+    async function restoreBackup(inputEl) {
+      const file = inputEl.files[0];
+      if (!file) return;
+      if (!confirm("Seçilen yedek dosyası mevcut veritabanının üzerine yazılacak. Devam etmek istiyor musunuz?")) {
+        inputEl.value = "";
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const res = await fetch("/api/admin/restore", {
+          method: "POST",
+          headers: authHeaders(),
+          body: fd
+        });
+        const data = await res.json();
+        setAdminMsg(data.message || data.detail || "Geri yükleme başarısız.", res.ok);
+        if (res.ok) loadAdminPanel();
+      } catch (e) {
+        setAdminMsg("Geri yükleme hatası: " + e.message, false);
+      } finally {
+        inputEl.value = "";
+      }
     }
 
     async function setMaintenance(enabled) {
       const msgInput = document.getElementById("maintMsgInput").value.trim();
       const res = await fetch("/api/admin/maintenance", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          enabled,
-          days: 7,
-          message: msgInput || "Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!"
-        })
+        method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ enabled, days: 7, message: msgInput || "Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz. Kısa süre sonra yeniden yayındayız!" })
       });
       const data = await res.json();
       setAdminMsg(data.message || data.detail || "Bakım ayarı güncellenemedi.", res.ok);
@@ -1106,7 +1080,6 @@ for i in range(1, 4):
         const res = await fetch("/api/admin/overview", { headers: authHeaders() });
         if (!res.ok) return;
         const data = await res.json();
-
         document.getElementById("adminLastUpdated").textContent = `Otomatik güncel • ${new Date().toLocaleTimeString("tr-TR")}`;
         document.getElementById("dbStatusBox").innerHTML = data.db_connected
           ? `<div class="info-box">🟢 Kalıcı veritabanı (PostgreSQL) aktif — hesaplar ve bakım sayacı silinmez.</div>`
@@ -1121,10 +1094,7 @@ for i in range(1, 4):
             const remHours = Math.floor((maintenanceState.remaining_seconds % 86400) / 3600);
             stEl.style.color = "#facc15";
             stEl.textContent = `🛠️ Açık • Kalan: ${remDays}g ${remHours}s (Bitiş: ${maintenanceState.end_date_tr})`;
-          } else {
-            stEl.style.color = "#4ade80";
-            stEl.textContent = "🟢 Kapalı (Site herkese açık)";
-          }
+          } else { stEl.style.color = "#4ade80"; stEl.textContent = "🟢 Kapalı (Site herkese açık)"; }
           const msgField = document.getElementById("maintMsgInput");
           if (!msgField.value) msgField.value = maintenanceState.message || "";
         }
@@ -1135,50 +1105,31 @@ for i in range(1, 4):
         document.getElementById("statPendingReqs").textContent = data.pending_requests.length;
 
         const reqBox = document.getElementById("pendingReqsBox");
-        if (data.pending_requests.length > 0) {
-          reqBox.innerHTML = `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` +
-            data.pending_requests.map(r =>
+        reqBox.innerHTML = data.pending_requests.length > 0
+          ? `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` + data.pending_requests.map(r =>
               `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span>${r.name} (${r.email}) — <b>${r.plan}</b> (${r.created_at})</span>
                 <div style="display:flex; gap:6px;">
                   <button class="btn btn-gold" onclick="adminTogglePlus('${r.email}', true)">⚡ Plus Ver</button>
                   <button class="btn btn-danger" onclick="adminTogglePlus('${r.email}', false)">Reddet</button>
                 </div>
-              </div>`
-            ).join("") + `</div>`;
-        } else {
-          reqBox.innerHTML = "";
-        }
+              </div>`).join("") + `</div>`
+          : "";
 
-        const body = document.getElementById("adminUsersBody");
-        body.innerHTML = data.users.map(u => {
+        document.getElementById("adminUsersBody").innerHTML = data.users.map(u => {
           const isProtected = u.is_root_admin || (u.email.toLowerCase() === currentUser.email.toLowerCase());
           const roleLabel = u.is_root_admin ? "👑 Ana Admin" : (u.is_admin ? "👑 Admin" : (u.is_plus ? "⚡ Plus" : "Standart"));
           return `
             <tr>
-              <td>${u.name}</td>
-              <td>${u.email}</td>
-              <td>${roleLabel}</td>
-              <td>${u.daily_used}</td>
-              <td>
-                <div class="row-actions">
-                  ${u.is_plus
-                    ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>`
-                    : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>`
-                  }
-                  ${isProtected ? "" : (u.is_admin
-                    ? `<button class="btn btn-danger" onclick="adminToggleAdmin('${u.email}', false)">⬇️ Adminlik Al</button>`
-                    : `<button class="btn btn-sky" onclick="adminToggleAdmin('${u.email}', true)">👑 Adminlik Ver</button>`
-                  )}
-                  ${isProtected ? "" : `<button class="btn btn-danger" onclick="adminDeleteUser('${u.email}')">🗑️ Sil</button>`}
-                </div>
-              </td>
-            </tr>
-          `;
+              <td>${u.name}</td><td>${u.email}</td><td>${roleLabel}</td><td>${u.daily_used}</td>
+              <td><div class="row-actions">
+                ${u.is_plus ? `<button class="btn btn-danger" onclick="adminTogglePlus('${u.email}', false)">🚫 Plus Al</button>` : `<button class="btn btn-gold" onclick="adminTogglePlus('${u.email}', true)">⚡ Plus Ver</button>`}
+                ${isProtected ? "" : (u.is_admin ? `<button class="btn btn-danger" onclick="adminToggleAdmin('${u.email}', false)">⬇️ Adminlik Al</button>` : `<button class="btn btn-sky" onclick="adminToggleAdmin('${u.email}', true)">👑 Adminlik Ver</button>`)}
+                ${isProtected ? "" : `<button class="btn btn-danger" onclick="adminDeleteUser('${u.email}')">🗑️ Sil</button>`}
+              </div></td>
+            </tr>`;
         }).join("");
-      } catch (e) {
-        console.warn("Admin panel yenileme hatası:", e);
-      }
+      } catch (e) {}
     }
 
     async function adminCreateUser() {
@@ -1187,79 +1138,91 @@ for i in range(1, 4):
       const password = document.getElementById("newAccPass").value;
       const is_plus = document.getElementById("newAccPlus").checked;
       const is_admin = document.getElementById("newAccAdmin").checked;
-
-      const res = await fetch("/api/admin/create-user", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ name, email, password, is_plus, is_admin })
-      });
+      const res = await fetch("/api/admin/create-user", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ name, email, password, is_plus, is_admin }) });
       const data = await res.json();
       setAdminMsg(data.message || data.detail || "Hesap eklenemedi.", res.ok);
       if (res.ok) {
-        document.getElementById("newAccName").value = "";
-        document.getElementById("newAccEmail").value = "";
-        document.getElementById("newAccPass").value = "";
-        document.getElementById("newAccPlus").checked = false;
-        document.getElementById("newAccAdmin").checked = false;
-        loadAdminPanel();
+        document.getElementById("newAccName").value = ""; document.getElementById("newAccEmail").value = "";
+        document.getElementById("newAccPass").value = ""; document.getElementById("newAccPlus").checked = false;
+        document.getElementById("newAccAdmin").checked = false; loadAdminPanel();
       }
     }
-
     async function adminTogglePlus(email, isPlus) {
-      const res = await fetch("/api/admin/toggle-plus", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ email, is_plus: isPlus })
-      });
-      const data = await res.json();
-      setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok);
-      loadAdminPanel();
+      const res = await fetch("/api/admin/toggle-plus", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ email, is_plus: isPlus }) });
+      const data = await res.json(); setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok); loadAdminPanel();
     }
-
     async function adminToggleAdmin(email, isAdmin) {
-      const res = await fetch("/api/admin/toggle-admin", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ email, is_admin: isAdmin })
-      });
-      const data = await res.json();
-      setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok);
-      loadAdminPanel();
+      const res = await fetch("/api/admin/toggle-admin", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ email, is_admin: isAdmin }) });
+      const data = await res.json(); setAdminMsg(data.message || data.detail || "İşlem başarısız.", res.ok); loadAdminPanel();
     }
-
     async function adminDeleteUser(email) {
       if (!confirm(`${email} hesabını ve tüm sohbetlerini kalıcı olarak silmek istiyor musunuz?`)) return;
-      const res = await fetch(`/api/admin/users/${encodeURIComponent(email)}`, {
-        method: "DELETE",
-        headers: authHeaders()
-      });
-      const data = await res.json();
-      setAdminMsg(data.message || data.detail || "Hesap silinemedi.", res.ok);
-      loadAdminPanel();
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(email)}`, { method: "DELETE", headers: authHeaders() });
+      const data = await res.json(); setAdminMsg(data.message || data.detail || "Hesap silinemedi.", res.ok); loadAdminPanel();
     }
 
+    // --- SOHBETLER, ADLANDIRMA & ARAMA ---
     async function loadChats() {
       const res = await fetch("/api/chats", { headers: authHeaders() });
       const data = await res.json();
       allChats = data.chats;
       if (data.user) updateUserUI(data.user);
-      if (!activeChat || !allChats[activeChat]) {
-        activeChat = Object.keys(allChats)[0];
-      }
+      if (!activeChat || !allChats[activeChat]) activeChat = Object.keys(allChats)[0];
       renderSidebar();
       renderMessages();
     }
 
     function renderSidebar() {
       const list = document.getElementById("chatList");
+      const q = (document.getElementById("chatSearchInput")?.value || "").trim().toLowerCase();
       list.innerHTML = "";
-      Object.keys(allChats).forEach(name => {
-        const btn = document.createElement("button");
-        btn.className = "btn btn-full chat-item" + (name === activeChat ? " active" : "");
-        btn.textContent = (name === activeChat ? "🟢 " : "💬 ") + name;
-        btn.onclick = () => { activeChat = name; renderSidebar(); renderMessages(); closeSidebar(); };
-        list.appendChild(btn);
+
+      const names = Object.keys(allChats).filter(name => {
+        if (!q) return true;
+        if (name.toLowerCase().includes(q)) return true;
+        return (allChats[name] || []).some(m => (m.content || "").toLowerCase().includes(q));
       });
+
+      if (names.length === 0) {
+        list.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:6px;">Eşleşen sohbet bulunamadı.</div>`;
+        return;
+      }
+
+      names.forEach(name => {
+        const row = document.createElement("div");
+        row.className = "chat-row-item";
+
+        const btn = document.createElement("button");
+        btn.className = "btn chat-item" + (name === activeChat ? " active" : "");
+        btn.textContent = (name === activeChat ? "🟢 " : "💬 ") + name;
+        btn.title = name;
+        btn.onclick = () => { activeChat = name; renderSidebar(); renderMessages(); closeSidebar(); };
+
+        const rBtn = document.createElement("button");
+        rBtn.className = "rename-btn";
+        rBtn.title = "Yeniden Adlandır";
+        rBtn.textContent = "✏️";
+        rBtn.onclick = (e) => { e.stopPropagation(); renameChatPrompt(name); };
+
+        row.appendChild(btn);
+        row.appendChild(rBtn);
+        list.appendChild(row);
+      });
+    }
+
+    async function renameChatPrompt(oldName) {
+      const newName = prompt("Yeni sohbet adını yazın:", oldName);
+      if (!newName || !newName.trim() || newName.trim() === oldName) return;
+      const res = await fetch("/api/chats/rename", {
+        method: "PUT",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ old_name: oldName, new_name: newName.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.detail || "İsim değiştirilemedi."); return; }
+      allChats = data.chats;
+      if (activeChat === oldName) activeChat = data.active_chat;
+      renderSidebar();
     }
 
     function renderMessages() {
@@ -1269,6 +1232,12 @@ for i in range(1, 4):
         const div = document.createElement("div");
         div.className = "msg " + m.role;
         div.textContent = m.content;
+        if (m.image_data_url) {
+          const img = document.createElement("img");
+          img.src = m.image_data_url;
+          img.className = "gen-img";
+          div.appendChild(img);
+        }
         if (m.meta) {
           const meta = document.createElement("div");
           meta.className = "meta";
@@ -1285,15 +1254,14 @@ for i in range(1, 4):
       const data = await res.json();
       allChats = data.chats;
       activeChat = data.new_chat;
+      document.getElementById("chatSearchInput").value = "";
       renderSidebar();
       renderMessages();
       closeSidebar();
     }
 
     async function deleteActiveChat() {
-      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, {
-        method: "DELETE", headers: authHeaders()
-      });
+      const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}`, { method: "DELETE", headers: authHeaders() });
       const data = await res.json();
       allChats = data.chats;
       activeChat = data.active_chat;
@@ -1304,11 +1272,7 @@ for i in range(1, 4):
     async function exportActiveChat() {
       if (!currentUser?.is_plus) { openPlusModal(); closeSidebar(); return; }
       const res = await fetch(`/api/chats/${encodeURIComponent(activeChat)}/export`, { headers: authHeaders() });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.detail || "İndirme başarısız.");
-        return;
-      }
+      if (!res.ok) { const data = await res.json(); alert(data.detail || "İndirme başarısız."); return; }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1325,16 +1289,11 @@ for i in range(1, 4):
       btn.classList.add("active");
       document.getElementById("tab-" + name).classList.add("active");
       closeSidebar();
-
-      if (name === "admin") {
-        startAdminPolling();
-      } else {
-        stopAdminPolling();
-      }
+      if (name === "admin") startAdminPolling();
+      else stopAdminPolling();
     }
 
     function toggleAttachMenu() { document.getElementById("attachMenu").classList.toggle("open"); }
-
     function updateBadges() {
       const img = document.getElementById("imageInput").files[0];
       const file = document.getElementById("fileInput").files[0];
@@ -1343,7 +1302,6 @@ for i in range(1, 4):
       if (file) parts.push("📎 " + file.name);
       document.getElementById("attachBadges").textContent = parts.length ? "Ekli: " + parts.join(" | ") : "";
     }
-
     function clearAttachments() {
       document.getElementById("imageInput").value = "";
       document.getElementById("fileInput").value = "";
@@ -1357,6 +1315,36 @@ for i in range(1, 4):
       const input = document.getElementById("chatInput");
       const prompt = input.value.trim();
       if (!prompt) return;
+
+      if (prompt.toLowerCase().startsWith("/gorsel ")) {
+        if (!currentUser?.is_plus) { openPlusModal(); return; }
+        const imgPrompt = prompt.slice(8).trim();
+        input.value = "";
+        allChats[activeChat].push({ role: "user", content: `🎨 Görsel: ${imgPrompt}` });
+        allChats[activeChat].push({ role: "assistant", content: "Görsel çiziliyor, birkaç saniye sürebilir..." });
+        renderMessages();
+        try {
+          const res = await fetch("/api/image/generate", {
+            method: "POST", headers: authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ prompt: imgPrompt, aspect: "square" })
+          });
+          const data = await res.json();
+          allChats[activeChat].pop();
+          if (!res.ok) throw new Error(data.detail || "Görsel üretilemedi.");
+          allChats[activeChat].push({
+            role: "assistant",
+            content: "✨ Görseliniz hazır!",
+            image_data_url: `data:${data.mime};base64,${data.image_b64}`,
+            meta: "🎨 AI Görsel Üretici"
+          });
+          renderMessages();
+        } catch (err) {
+          allChats[activeChat].pop();
+          allChats[activeChat].push({ role: "assistant", content: "❌ " + err.message });
+          renderMessages();
+        }
+        return;
+      }
 
       const img = document.getElementById("imageInput").files[0];
       if (img && !currentUser?.is_plus) { openPlusModal(); return; }
@@ -1383,16 +1371,16 @@ for i in range(1, 4):
       try {
         const res = await fetch("/api/chat", { method: "POST", headers: authHeaders(), body: formData });
         const data = await res.json();
-        allChats[activeChat].pop();
-        allChats[activeChat].pop();
 
         if (!res.ok) {
+          allChats[activeChat].pop();
           if (res.status === 403 || res.status === 429) openPlusModal();
           throw new Error(data.detail || "Sunucu hatası");
         }
 
-        allChats[activeChat].push({ role: "user", content: data.user_display });
-        allChats[activeChat].push({ role: "assistant", content: data.reply, meta: data.meta });
+        if (data.chats) allChats = data.chats;
+        if (data.active_chat) activeChat = data.active_chat;
+        renderSidebar();
         renderMessages();
         clearAttachments();
         if (data.user) updateUserUI(data.user);
@@ -1404,6 +1392,35 @@ for i in range(1, 4):
       } catch (err) {
         allChats[activeChat].push({ role: "assistant", content: "❌ " + err.message });
         renderMessages();
+      }
+    }
+
+    async function generateImage() {
+      if (!currentUser?.is_plus) { openPlusModal(); return; }
+      const prompt = document.getElementById("imgGenPrompt").value.trim();
+      const aspect = document.getElementById("imgGenAspect").value;
+      const st = document.getElementById("imgGenStatus");
+      const resDiv = document.getElementById("imgGenResult");
+      if (!prompt) { st.innerHTML = `<div class="error-box">Lütfen çizilecek görseli tarif edin.</div>`; return; }
+
+      st.innerHTML = `<div class="info-box">✨ Görsel çiziliyor, lütfen 5–15 saniye bekleyin...</div>`;
+      resDiv.innerHTML = "";
+      try {
+        const res = await fetch("/api/image/generate", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ prompt, aspect })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Görsel üretilemedi.");
+        st.innerHTML = `<div class="info-box">✅ Görsel hazır!</div>`;
+        const dataUrl = `data:${data.mime};base64,${data.image_b64}`;
+        resDiv.innerHTML = `
+          <img src="${dataUrl}" class="img-gen-preview" alt="Üretilen Görsel" />
+          <a href="${dataUrl}" download="vektor-ai-gorsel.jpg" class="btn btn-primary" style="text-decoration:none;">📥 Görseli İndir</a>
+        `;
+      } catch (e) {
+        st.innerHTML = `<div class="error-box">❌ ${e.message}</div>`;
       }
     }
 
@@ -1423,22 +1440,11 @@ for i in range(1, 4):
             fd.append("audio", blob, "ses.webm");
             const res = await fetch("/api/stt", { method: "POST", headers: authHeaders(), body: fd });
             const data = await res.json();
-            if (data.text) {
-              document.getElementById("chatInput").value = data.text;
-              sendMessage();
-            }
+            if (data.text) { document.getElementById("chatInput").value = data.text; sendMessage(); }
           };
-          mediaRecorder.start();
-          isRecording = true;
-          btn.classList.add("recording");
-        } catch (e) {
-          alert("Mikrofon izni alınamadı: " + e.message);
-        }
-      } else {
-        mediaRecorder.stop();
-        isRecording = false;
-        btn.classList.remove("recording");
-      }
+          mediaRecorder.start(); isRecording = true; btn.classList.add("recording");
+        } catch (e) { alert("Mikrofon izni alınamadı: " + e.message); }
+      } else { mediaRecorder.stop(); isRecording = false; btn.classList.remove("recording"); }
     }
 
     async function runPython() {
@@ -1446,21 +1452,12 @@ for i in range(1, 4):
       const resBox = document.getElementById("pythonResult");
       const dbgBox = document.getElementById("pythonDebug");
       dbgBox.innerHTML = "";
-      const res = await fetch("/api/run-python", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ code })
-      });
+      const res = await fetch("/api/run-python", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ code }) });
       const data = await res.json();
-      if (data.success) {
-        resBox.innerHTML = `<pre class="output-box">${data.output || "(Çıktı yok)"}</pre>`;
-      } else {
-        lastFailedCode = code;
-        lastCodeError = data.error;
-        resBox.innerHTML = `
-          <div class="error-box">❌ Hata: ${data.error}</div>
-          <button class="btn btn-gold" style="margin-top:8px;" onclick="debugPython()">🤖 Hatayı Vektor AI'a Sor (Plus)</button>
-        `;
+      if (data.success) resBox.innerHTML = `<pre class="output-box">${data.output || "(Çıktı yok)"}</pre>`;
+      else {
+        lastFailedCode = code; lastCodeError = data.error;
+        resBox.innerHTML = `<div class="error-box">❌ Hata: ${data.error}</div><button class="btn btn-gold" style="margin-top:8px;" onclick="debugPython()">🤖 Hatayı Vektor AI'a Sor (Plus)</button>`;
       }
     }
 
@@ -1468,15 +1465,9 @@ for i in range(1, 4):
       if (!currentUser?.is_plus) { openPlusModal(); return; }
       const dbgBox = document.getElementById("pythonDebug");
       dbgBox.innerHTML = `<div class="info-box">Vektor AI hatayı inceliyor...</div>`;
-      const res = await fetch("/api/debug-python", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ code: lastFailedCode, error: lastCodeError })
-      });
+      const res = await fetch("/api/debug-python", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ code: lastFailedCode, error: lastCodeError }) });
       const data = await res.json();
-      dbgBox.innerHTML = res.ok
-        ? `<div class="info-box"><b>💡 Vektor AI Çözüm Önerisi:</b>\n\n${data.solution}</div>`
-        : `<div class="error-box">${data.detail || "Hata oluştu"}</div>`;
+      dbgBox.innerHTML = res.ok ? `<div class="info-box"><b>💡 Vektor AI Çözüm Önerisi:</b>\n\n${data.solution}</div>` : `<div class="error-box">${data.detail || "Hata oluştu"}</div>`;
     }
 
     async function generateQuiz() {
@@ -1486,16 +1477,9 @@ for i in range(1, 4):
       const topic = (sel === "Özel Konu" && custom) ? custom : sel;
       const container = document.getElementById("quizContainer");
       container.innerHTML = `<div class="info-box">'${topic}' konusunda sorular hazırlanıyor...</div>`;
-      const res = await fetch("/api/quiz", {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ topic })
-      });
+      const res = await fetch("/api/quiz", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ topic }) });
       const data = await res.json();
-      if (!res.ok) {
-        container.innerHTML = `<div class="error-box">${data.detail || "Quiz üretilemedi."}</div>`;
-        return;
-      }
+      if (!res.ok) { container.innerHTML = `<div class="error-box">${data.detail || "Quiz üretilemedi."}</div>`; return; }
       currentQuiz = data.questions || [];
       renderQuiz();
     }
@@ -1527,12 +1511,9 @@ for i in range(1, 4):
         const chosen = document.querySelector(`input[name="q_${idx}"]:checked`);
         const resEl = document.getElementById(`q_res_${idx}`);
         if (chosen && chosen.value === q.answer) {
-          score++;
-          resEl.textContent = "✅ Doğru!";
-          resEl.style.color = "#4ade80";
+          score++; resEl.textContent = "✅ Doğru!"; resEl.style.color = "#4ade80";
         } else {
-          resEl.textContent = `❌ Yanlış! Doğru cevap: ${q.answer}`;
-          resEl.style.color = "#f87171";
+          resEl.textContent = `❌ Yanlış! Doğru cevap: ${q.answer}`; resEl.style.color = "#f87171";
         }
       });
       const pct = Math.round((score / currentQuiz.length) * 100);
