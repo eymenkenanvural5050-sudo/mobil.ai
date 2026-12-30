@@ -2,6 +2,7 @@ import os
 import io
 import sys
 import re
+import html
 import time
 import json
 import hmac
@@ -9,7 +10,7 @@ import base64
 import hashlib
 import secrets
 import random
-from urllib.parse import quote
+from urllib.parse import quote, parse_qs, urlparse, unquote
 from io import BytesIO
 from datetime import datetime, date, timezone, timedelta
 from dotenv import load_dotenv
@@ -109,6 +110,16 @@ PERSONA_PROMPTS = {
     "Siber Güvenlik Uzmanı": "Sen bir siber güvenlik uzmanısın. Güvenlik kurallarını ve iyi uygulamaları öğret."
 }
 
+WEB_SEARCH_KEYWORDS = [
+    "bugün", "bugun", "şu an", "su an", "şimdi", "simdi", "güncel", "guncel",
+    "son dakika", "haber", "haberler", "dolar", "euro", "sterlin", "altın", "altin",
+    "gram altın", "çeyrek", "döviz", "doviz", "kur ", "bitcoin", "btc", "eth", "kripto",
+    "hava durumu", "sıcaklık", "yağmur", "maç", "mac ", "skor", "puan durumu", "süper lig",
+    "fiyat", "fiyatı", "kaç tl", "kac tl", "ne kadar", "kim kazandı", "şampiyon",
+    "2025", "2026", "2027", "dün", "yarın", "bu hafta", "bu ay", "seçim",
+    "araştır", "arastir", "internette", "webde", "son sürüm", "yeni çıktı", "ne zaman çık"
+]
+
 app = FastAPI(title=APP_NAME)
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -188,6 +199,80 @@ def save_store(store_key: str, file_path: str, data):
 
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
+
+
+# --- OTOMATİK CANLI İNTERNET ARAMASI ---
+def _clean_html(raw_html: str) -> str:
+    txt = re.sub(r"<[^>]+>", " ", raw_html or "")
+    txt = html.unescape(txt)
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def _unwrap_ddg_url(href: str) -> str:
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    try:
+        parsed = urlparse(href)
+        if "duckduckgo.com" in parsed.netloc:
+            qs = parse_qs(parsed.query)
+            if "uddg" in qs and qs["uddg"]:
+                return unquote(qs["uddg"][0])
+    except Exception:
+        pass
+    return href
+
+
+def should_auto_search(prompt: str) -> bool:
+    p = (prompt or "").strip().lower()
+    if not p:
+        return False
+    if p.startswith("/ara "):
+        return True
+    padded = f" {p} "
+    return any(kw in padded for kw in WEB_SEARCH_KEYWORDS)
+
+
+def live_web_search(query: str, max_results: int = 5) -> list[dict]:
+    results = []
+    try:
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"
+        }
+        resp = requests.post(
+            "https://html.duckduckgo.com/html/",
+            data={"q": query, "kl": "tr-tr"},
+            headers=headers,
+            timeout=10
+        )
+        if resp.status_code != 200 or not resp.text:
+            return []
+
+        blocks = re.findall(
+            r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
+            r'(?:.*?<a[^>]*class="result__snippet"[^>]*>(.*?)</a>|.*?<div[^>]*class="result__snippet"[^>]*>(.*?)</div>)?',
+            resp.text,
+            re.DOTALL
+        )
+        for href, title_html, snip1, snip2 in blocks:
+            url = _unwrap_ddg_url(href)
+            if not url.startswith("http"):
+                continue
+            title = _clean_html(title_html)
+            snippet = _clean_html(snip1 or snip2 or "")
+            if not title:
+                continue
+            results.append({"title": title[:120], "url": url, "snippet": snippet[:320]})
+            if len(results) >= max_results:
+                break
+    except Exception as e:
+        print(f"Canlı web arama hatası: {e}")
+    return results
 
 
 # --- BAKIM MODU ---
@@ -1136,6 +1221,10 @@ def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
         role_label = user["name"] if m["role"] == "user" else APP_NAME
         lines.append(f"### {role_label}")
         lines.append(m["content"])
+        if m.get("sources"):
+            lines.append("**Kaynaklar:**")
+            for s in m["sources"]:
+                lines.append(f"- [{s.get('title', s.get('url', ''))}]({s.get('url', '')})")
         if m.get("meta"):
             lines.append(f"*{m['meta']}*")
         lines.append("")
@@ -1161,7 +1250,7 @@ def generate_image_endpoint(req: ImageGenRequest, request: Request, user: dict =
     return {"image_b64": b64, "mime": mime, "enhanced_prompt": en_prompt}
 
 
-# --- SES, SOHBET, PYTHON, QUIZ ---
+# --- SES, SOHBET (OTOMATİK WEB ARAMALI), PYTHON, QUIZ ---
 @app.post("/api/stt")
 async def speech_to_text(audio: UploadFile = File(...), user: dict = Depends(get_current_user)):
     check_maintenance_for_user(user)
@@ -1209,6 +1298,8 @@ async def chat_endpoint(
     is_first_message = len(user_chats[chat_name]) == 0
     display_parts = []
     file_context = ""
+    web_context = ""
+    web_sources = []
 
     if file is not None and file.filename:
         raw_bytes = await file.read()
@@ -1226,8 +1317,23 @@ async def chat_endpoint(
         image_mime = image.content_type or "image/jpeg"
         display_parts.append(f"🖼️ {image.filename}")
 
-    display_prompt = f"{' | '.join(display_parts)} — {prompt}" if display_parts else prompt
-    llm_prompt = prompt + file_context
+    clean_prompt = prompt.strip()
+    display_prompt = f"{' | '.join(display_parts)} — {clean_prompt}" if display_parts else clean_prompt
+
+    # Güncel sorular için otomatik canlı web araması
+    if not has_image and should_auto_search(clean_prompt):
+        search_query = clean_prompt[5:].strip() if clean_prompt.lower().startswith("/ara ") else clean_prompt
+        found = live_web_search(search_query, max_results=5)
+        if found:
+            web_sources = [{"title": r["title"], "url": r["url"]} for r in found]
+            now_str = datetime.now(TR_TZ).strftime("%d.%m.%Y %H:%M")
+            lines = [f"\n\n[Canlı İnternet Arama Sonuçları — Tarih: {now_str} TSİ]"]
+            for i, r in enumerate(found, 1):
+                lines.append(f"{i}. {r['title']} ({r['url']})\n   {r['snippet']}")
+            lines.append("Yukarıdaki güncel sonuçları kullanarak Türkçe, net ve doğru yanıt ver.")
+            web_context = "\n".join(lines)
+
+    llm_prompt = (clean_prompt[5:].strip() if clean_prompt.lower().startswith("/ara ") else clean_prompt) + file_context + web_context
 
     user_chats[chat_name].append({"role": "user", "content": display_prompt})
 
@@ -1260,13 +1366,16 @@ async def chat_endpoint(
 
         reply = completion.choices[0].message.content
         elapsed = round(time.time() - start_time, 2)
-        meta_text = f"⏱️ {elapsed}s | {active_model}"
+        meta_text = f"⏱️ {elapsed}s | {active_model}" + (" | 🌐 Canlı Web" if web_sources else "")
 
-        user_chats[chat_name].append({"role": "assistant", "content": reply, "meta": meta_text})
+        msg_entry = {"role": "assistant", "content": reply, "meta": meta_text}
+        if web_sources:
+            msg_entry["sources"] = web_sources
+        user_chats[chat_name].append(msg_entry)
 
         final_chat_name = chat_name
         if is_first_message and re.match(r"^Sohbet \d+$", chat_name):
-            auto_title = make_unique_chat_title(set(user_chats.keys()), prompt)
+            auto_title = make_unique_chat_title(set(user_chats.keys()), clean_prompt)
             new_dict = {}
             for k, v in user_chats.items():
                 new_dict[auto_title if k == chat_name else k] = v
@@ -1277,13 +1386,14 @@ async def chat_endpoint(
         save_store(CHATS_KEY, CHATS_FILE, all_data)
 
         updated_user = increment_daily_usage(user["email"]) or user
-        log_visitor(request, "Sohbet Mesajı", user["email"], user["name"])
+        log_visitor(request, "Sohbet Mesajı (Web)" if web_sources else "Sohbet Mesajı", user["email"], user["name"])
         audio_b64 = await text_to_speech_b64(reply, voice_name) if (voice_reply and info["is_plus"]) else None
 
         return {
             "user_display": display_prompt,
             "reply": reply,
             "meta": meta_text,
+            "sources": web_sources,
             "audio_b64": audio_b64,
             "active_chat": final_chat_name,
             "chats": user_chats,
