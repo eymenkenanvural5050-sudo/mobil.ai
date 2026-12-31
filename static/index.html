@@ -9,27 +9,26 @@
   <meta name="apple-mobile-web-app-title" content="Vektor AI" />
 
   <!-- SEO & Arama Motoru Görünürlüğü -->
-  <title>Vektor AI — Yapay Zeka ve Bilişim Platformu</title>
-  <meta name="description" content="Vektor AI; akıllı sohbet asistanı, yapay zeka görsel üretici, canlı Python kod derleyicisi, sesli yanıt ve interaktif bilişim quizleri sunan Türkçe yapay zeka platformu." />
+  <title>Vektor AI</title>
+  <meta name="description" content="Vektor AI; akıllı sohbet asistanı, canlı internet araması, yapay zeka görsel üretici, canlı Python kod derleyicisi, sesli yanıt ve interaktif bilişim quizleri sunan Türkçe yapay zeka platformu." />
   <meta name="keywords" content="Vektor AI, yapay zeka, Türkçe AI asistan, Python derleyici, AI görsel üretici, bilişim quiz, eymenkenan" />
   <meta name="author" content="Vektor AI" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://eymenkenan.com.tr/" />
 
-  <!-- Open Graph (WhatsApp, Discord, Sosyal Medya Önizlemesi) -->
+  <!-- Open Graph -->
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="tr_TR" />
   <meta property="og:site_name" content="Vektor AI" />
-  <meta property="og:title" content="Vektor AI — Yapay Zeka ve Bilişim Platformu" />
+  <meta property="og:title" content="Vektor AI" />
   <meta property="og:description" content="Akıllı çalışma, Python kodlama, görsel üretim ve sesli yapay zeka deneyimi tek platformda." />
   <meta property="og:url" content="https://eymenkenan.com.tr/" />
 
   <!-- Twitter / X Kartı -->
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Vektor AI — Yapay Zeka ve Bilişim Platformu" />
+  <meta name="twitter:title" content="Vektor AI" />
   <meta name="twitter:description" content="Akıllı çalışma, Python kodlama, görsel üretim ve sesli yapay zeka deneyimi tek platformda." />
 
-  <!-- Yapısal Veri (Google için) -->
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -39,7 +38,7 @@
       "applicationCategory": "EducationalApplication",
       "operatingSystem": "Web",
       "inLanguage": "tr",
-      "description": "Türkçe yapay zeka sohbet, görsel üretim, canlı Python kod derleyicisi ve interaktif quiz platformu."
+      "description": "Türkçe yapay zeka sohbet, canlı internet araması, görsel üretim, canlı Python kod derleyicisi ve interaktif quiz platformu."
     }
   </script>
 
@@ -292,6 +291,13 @@
     .msg.assistant { align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border-green); }
     .msg .meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; opacity: 0.8; }
     .msg img.gen-img { max-width: 100%; border-radius: 12px; margin-top: 8px; border: 1px solid var(--border-green); display: block; }
+    .msg-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .source-chip {
+      display: inline-block; font-size: 11px; color: var(--accent-light); text-decoration: none;
+      background: var(--bg-main); border: 1px solid var(--border-green); border-radius: 999px;
+      padding: 3px 9px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .source-chip:hover { background: var(--bg-hover); }
 
     .quick-row { display: flex; gap: 8px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
     .quick-row::-webkit-scrollbar { display: none; }
@@ -483,6 +489,7 @@
           <div class="price-tag">₺0 <span>/ ay</span></div>
           <ul class="plus-list">
             <li>✅ Günlük 15 mesaj hakkı</li>
+            <li>✅ Otomatik canlı internet araması</li>
             <li>✅ Canlı Python çalıştırıcı</li>
             <li>✅ Çoklu sohbet, adlandırma &amp; arama</li>
             <li>❌ Görsel üretme &amp; analiz</li>
@@ -580,6 +587,7 @@
       <div class="divider"></div>
       <div class="model-box">
         🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>
+        🌐 <b>Web:</b> Otomatik Canlı Arama<br/>
         👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>
         🎙️ <b>Ses:</b> whisper-large-v3-turbo<br/>
         🔊 <b>Okuma:</b> Neural Edge-TTS
@@ -617,6 +625,7 @@
 
         <div class="quick-row">
           <button class="btn" onclick="sendQuick('Python programlama dili nedir, nerelerde kullanılır?')">🐍 Python Nedir?</button>
+          <button class="btn" onclick="sendQuick('Bugün dolar ve euro ne kadar?')">💱 Güncel Döviz</button>
           <button class="btn" onclick="sendQuick('Bana günlük hayattan basit ve eğlenceli bir algoritma örneği ver.')">🤖 Algoritma Örneği</button>
           <button class="btn" onclick="sendQuick('Güçlü şifre oluşturmak için 3 önemli ipucu ver.')">🔐 Güvenlik İpucu</button>
         </div>
@@ -1307,6 +1316,22 @@ for i in range(1, 4):
           img.src = m.image_data_url;
           img.className = "gen-img";
           div.appendChild(img);
+        }
+        if (Array.isArray(m.sources) && m.sources.length > 0) {
+          const srcWrap = document.createElement("div");
+          srcWrap.className = "msg-sources";
+          m.sources.forEach(s => {
+            if (!s.url) return;
+            const a = document.createElement("a");
+            a.className = "source-chip";
+            a.href = s.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.title = s.title || s.url;
+            a.textContent = "🌐 " + (s.title || s.url);
+            srcWrap.appendChild(a);
+          });
+          div.appendChild(srcWrap);
         }
         if (m.meta) {
           const meta = document.createElement("div");
