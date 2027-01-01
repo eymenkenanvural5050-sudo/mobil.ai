@@ -303,7 +303,6 @@
   <script>
     console.log("%c⚡ Vektor AI", "color:#4ade80;font-size:28px;font-weight:900;");
     console.log("%cBu alan geliştiriciler içindir. Sunucu verileri AES şifreleme ve imzalı oturumlarla korunmaktadır.", "color:#a7f3d0;font-size:13px;");
-    document.addEventListener("contextmenu", e => e.preventDefault());
     document.addEventListener("keydown", e => {
       if ((e.ctrlKey && e.shiftKey && ["I","J","C"].includes(e.key.toUpperCase())) || (e.ctrlKey && e.key.toUpperCase()==="U") || e.key==="F12") e.preventDefault();
     });
