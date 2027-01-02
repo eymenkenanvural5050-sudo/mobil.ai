@@ -103,6 +103,8 @@
     .msg.assistant { align-self:flex-start; background:var(--bg-card); border:1px solid var(--border-green); }
     .msg .meta { font-size:11px; color:var(--text-muted); margin-top:6px; opacity:.8; }
     .msg img.gen-img { max-width:100%; border-radius:12px; margin-top:8px; border:1px solid var(--border-green); display:block; }
+    .tts-box { margin-top:10px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+    .tts-box audio { width:100%; max-width:300px; height:36px; }
     .msg-sources { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
     .source-chip { font-size:11px; color:var(--accent-light); text-decoration:none; background:var(--bg-main); border:1px solid var(--border-green); border-radius:999px; padding:3px 9px; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .quick-row { display:flex; gap:8px; margin:10px 0 8px; overflow-x:auto; scrollbar-width:none; }
@@ -199,8 +201,8 @@
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;"><h3>⚡ Vektor AI Planlar</h3><button class="btn" onclick="closePlusModal()">✕</button></div>
       <div class="pricing-grid">
-        <div class="price-card"><h4>Standart</h4><div class="price-tag">₺0 <span>/ ay</span></div><ul class="plus-list"><li>✅ Günlük 15 mesaj</li><li>✅ Canlı web araması</li><li>✅ Canlı Python</li><li>❌ Görsel &amp; Sesli &amp; Quiz</li></ul><button class="btn" disabled>Mevcut Plan</button></div>
-        <div class="price-card featured"><h4>⚡ Plus Aylık</h4><div class="price-tag"><span id="priceMonthly">₺149</span> <span>/ ay</span></div><ul class="plus-list"><li>✅ Sınırsız mesaj</li><li>✅ Görsel üretici &amp; analiz</li><li>✅ Sesli konuşma &amp; Quiz</li><li>✅ AI Python hata ayıklama</li></ul><button class="btn btn-gold" onclick="selectPlusPlan('Aylık Plus')">Aylık Seç</button></div>
+        <div class="price-card"><h4>Standart</h4><div class="price-tag">₺0 <span>/ ay</span></div><ul class="plus-list"><li>✅ Günlük 15 mesaj</li><li>✅ Canlı web araması</li><li>✅ Canlı Python</li><li>❌ Görsel, MP3 &amp; Quiz</li></ul><button class="btn" disabled>Mevcut Plan</button></div>
+        <div class="price-card featured"><h4>⚡ Plus Aylık</h4><div class="price-tag"><span id="priceMonthly">₺149</span> <span>/ ay</span></div><ul class="plus-list"><li>✅ Sınırsız mesaj</li><li>✅ Görsel üretici &amp; analiz</li><li>✅ Metin → MP3 &amp; sesli sohbet</li><li>✅ Quiz &amp; Python hata ayıklama</li></ul><button class="btn btn-gold" onclick="selectPlusPlan('Aylık Plus')">Aylık Seç</button></div>
         <div class="price-card featured"><h4>🏆 Plus Yıllık</h4><div class="price-tag"><span id="priceYearly">₺1.290</span> <span>/ yıl</span></div><ul class="plus-list"><li>✅ Tüm Plus özellikleri</li><li>✅ 12 ay kesintisiz</li><li>✅ %28 indirim</li></ul><button class="btn btn-primary" onclick="selectPlusPlan('Yıllık Plus')">Yıllık Seç</button></div>
       </div>
       <div class="divider"></div>
@@ -235,7 +237,7 @@
       <div id="chatList"></div>
       <button class="btn btn-full" onclick="exportActiveChat()">📥 İndir (.md) <span id="exportLock"></span></button>
       <div class="divider"></div>
-      <div class="model-box">🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>🌐 <b>Web:</b> Otomatik Canlı Arama<br/>👁️ <b>Görsel:</b> qwen/qwen3.8-27b<br/>🎙️ <b>Ses:</b> whisper-large-v3-turbo</div>
+      <div class="model-box">🧠 <b>Metin:</b> openai/gpt-oss-120b<br/>🌐 <b>Web:</b> Otomatik Canlı Arama<br/>🎧 <b>MP3:</b> "bunu sese çevir"<br/>👁️ <b>Görsel:</b> qwen/qwen3.8-27b</div>
       <button class="btn btn-full" onclick="logout()">🚪 Çıkış Yap</button>
     </aside>
 
@@ -267,7 +269,7 @@
           </div>
           <div class="pill-bar">
             <button class="icon-btn" onclick="toggleAttachMenu()">➕</button>
-            <input id="chatInput" class="pill-input" placeholder="Soru sorun veya /gorsel ... yazın" onkeydown="if(event.key==='Enter')sendMessage()" />
+            <input id="chatInput" class="pill-input" placeholder="Soru sorun veya 'bunu sese çevir' yazın" onkeydown="if(event.key==='Enter')sendMessage()" />
             <select id="personaSelect" class="pill-select"><option value="Genel Asistan">Genel</option><option value="Matematik Hocası">Matematik</option><option value="Kodlama Rehberi">Kodlama</option><option value="Siber Güvenlik Uzmanı">Güvenlik</option></select>
             <button id="micBtn" class="icon-btn" onclick="toggleRecording()">🎙️</button>
             <button class="send-btn" onclick="sendMessage()">➤</button>
@@ -420,6 +422,12 @@
       (allChats[activeChat]||[]).forEach(m=>{
         const d=document.createElement("div"); d.className="msg "+m.role; d.textContent=m.content;
         if(m.image_data_url){ const im=document.createElement("img"); im.src=m.image_data_url; im.className="gen-img"; d.appendChild(im); }
+        if(m.audio_data_url){
+          const tb=document.createElement("div"); tb.className="tts-box";
+          const au=document.createElement("audio"); au.controls=true; au.src=m.audio_data_url;
+          const dl=document.createElement("a"); dl.href=m.audio_data_url; dl.download="vektor-ai-ses.mp3"; dl.className="btn btn-primary"; dl.style.textDecoration="none"; dl.textContent="📥 MP3 İndir";
+          tb.appendChild(au); tb.appendChild(dl); d.appendChild(tb);
+        }
         if(Array.isArray(m.sources)&&m.sources.length){ const sw=document.createElement("div"); sw.className="msg-sources"; m.sources.forEach(s=>{ if(!s.url) return; const a=document.createElement("a"); a.className="source-chip"; a.href=s.url; a.target="_blank"; a.rel="noopener noreferrer"; a.textContent="🌐 "+(s.title||s.url); sw.appendChild(a); }); d.appendChild(sw); }
         if(m.meta){ const mt=document.createElement("div"); mt.className="meta"; mt.textContent=m.meta; d.appendChild(mt); }
         box.appendChild(d);
@@ -448,8 +456,12 @@
       try{
         const r=await fetch("/api/chat",{method:"POST",headers:authHeaders(),body:fd}), d=await r.json();
         if(!r.ok){ allChats[activeChat].pop(); if(r.status===403||r.status===429) openPlusModal(); throw new Error(d.detail||"Hata"); }
-        if(d.chats) allChats=d.chats; if(d.active_chat) activeChat=d.active_chat; renderSidebar(); renderMessages(); clearAttachments(); if(d.user) updateUserUI(d.user);
-        if(d.audio_b64) new Audio("data:audio/mp3;base64,"+d.audio_b64).play().catch(()=>{});
+        if(d.chats) allChats=d.chats; if(d.active_chat) activeChat=d.active_chat;
+        if(d.tts_download && d.audio_b64 && allChats[activeChat]?.length){
+          allChats[activeChat][allChats[activeChat].length-1].audio_data_url = "data:audio/mp3;base64," + d.audio_b64;
+        }
+        renderSidebar(); renderMessages(); clearAttachments(); if(d.user) updateUserUI(d.user);
+        if(!d.tts_download && d.audio_b64) new Audio("data:audio/mp3;base64,"+d.audio_b64).play().catch(()=>{});
       } catch(e){ allChats[activeChat].push({role:"assistant",content:"❌ "+e.message}); renderMessages(); }
     }
     async function generateImage(){
