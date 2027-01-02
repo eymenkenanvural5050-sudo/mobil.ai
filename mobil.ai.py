@@ -107,6 +107,12 @@ WEB_SEARCH_KEYWORDS = [
     "araştır", "arastir", "internette", "webde", "son sürüm", "yeni çıktı", "ne zaman çık"
 ]
 
+TTS_CMD_PATTERNS = [
+    r"bunu\s+sese\s+[cç]evir", r"sese\s+[cç]evir", r"bunu\s+seslendir",
+    r"seslendir", r"mp3\s*['’]?e?\s*[cç]evir", r"mp3\s+yap", r"ses\s+dosyas[ıi]\s+yap",
+    r"ses\s+kayd[ıi]\s+yap", r"bunu\s+sesli\s+oku"
+]
+
 app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -125,8 +131,7 @@ def _db_connect():
     return psycopg2.connect(DATABASE_URL)
 
 def init_db():
-    if not USE_DB:
-        return
+    if not USE_DB: return
     try:
         with _db_connect() as conn:
             with conn.cursor() as cur:
@@ -146,8 +151,7 @@ def load_store(store_key: str, file_path: str, default):
                     row = cur.fetchone()
                     if row:
                         data = json.loads(decrypt_text(row[0]))
-                        if isinstance(data, type(default)):
-                            return data
+                        if isinstance(data, type(default)): return data
             return default
         except Exception as e:
             print(f"DB okuma hatası ({store_key}): {e}")
@@ -155,10 +159,8 @@ def load_store(store_key: str, file_path: str, default):
         with open(file_path, "r", encoding="utf-8") as f:
             try:
                 data = json.loads(decrypt_text(f.read()))
-                if isinstance(data, type(default)):
-                    return data
-            except Exception:
-                pass
+                if isinstance(data, type(default)): return data
+            except Exception: pass
     return default
 
 def save_store(store_key: str, file_path: str, data):
@@ -179,89 +181,79 @@ def save_store(store_key: str, file_path: str, data):
     with open(file_path, "w", encoding="utf-8") as f:
         f.write(payload)
 
-# --- KAYNAK GİZLEME (HTML -> BASE64 PAKETLEYİCİ) ---
+# --- KAYNAK GİZLEME ---
 def pack_protected_html(raw_html: str) -> str:
     body_match = re.search(r"<body[^>]*>([\s\S]*)</body>", raw_html, re.IGNORECASE)
     head_match = re.search(r"<head[^>]*>([\s\S]*)</head>", raw_html, re.IGNORECASE)
     style_match = re.search(r"<style[^>]*>([\s\S]*)</style>", raw_html, re.IGNORECASE)
-    if not body_match or not head_match:
-        return raw_html
-
-    # SEO meta etiketleri Google için açıkta, CSS+Body+JS tek satır paketli
-    safe_head_parts = []
-    for tag in re.findall(r"<(?:meta|title|link|script type=\"application/ld\+json\")[^>]*>(?:[\s\S]*?</(?:title|script)>)?", head_match.group(1), re.IGNORECASE):
-        safe_head_parts.append(tag.strip())
+    if not body_match or not head_match: return raw_html
+    safe_head_parts = [t.strip() for t in re.findall(r"<(?:meta|title|link|script type=\"application/ld\+json\")[^>]*>(?:[\s\S]*?</(?:title|script)>)?", head_match.group(1), re.IGNORECASE)]
     safe_head_parts.append('<script src="https://accounts.google.com/gsi/client" async defer></script>')
-    seo_head = "\n  ".join(safe_head_parts)
-
-    inner_payload = ""
-    if style_match:
-        inner_payload += f"<style>{style_match.group(1)}</style>"
-    inner_payload += body_match.group(1)
-
-    b64 = base64.b64encode(inner_payload.encode("utf-8")).decode("ascii")
-    # Basit XOR anahtarı yok; Ters çevrilmiş chunk'lı Base64 — Ctrl+U'da tamamen okunmaz
-    rev_b64 = b64[::-1]
+    inner_payload = (f"<style>{style_match.group(1)}</style>" if style_match else "") + body_match.group(1)
+    rev_b64 = base64.b64encode(inner_payload.encode("utf-8")).decode("ascii")[::-1]
     return f"""<!DOCTYPE html>
 <html lang="tr">
 <head>
-  {seo_head}
+  {chr(10).join('  ' + s for s in safe_head_parts)}
 </head>
 <body style="background:#071c12;margin:0;overflow:hidden;">
 <script>(function(){{const _v="{rev_b64}";const _b=Uint8Array.from(atob(_v.split("").reverse().join("")),c=>c.charCodeAt(0));const _h=new TextDecoder("utf-8").decode(_b);document.open();document.write('<!DOCTYPE html><html lang="tr"><head>'+document.head.innerHTML+'</head><body>'+_h+'</body></html>');document.close();}})();</script>
 </body>
 </html>"""
 
+# --- OTOMATİK METİN -> SES (MP3) ---
+def is_tts_request(prompt: str) -> bool:
+    p = (prompt or "").strip().lower()
+    return any(re.search(pat, p) for pat in TTS_CMD_PATTERNS)
+
+def extract_tts_text(prompt: str, history: list[dict], file_raw_text: str = "") -> str:
+    if file_raw_text.strip():
+        return file_raw_text.strip()
+    cleaned = prompt.strip()
+    for pat in TTS_CMD_PATTERNS:
+        cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.strip(" :,-–—\n\t\"'“”")
+    if len(cleaned) >= 2:
+        return cleaned
+    for m in reversed(history):
+        c = (m.get("content") or "").strip()
+        if c and not is_tts_request(c) and not c.startswith("🎧"):
+            return c
+    return ""
+
 # --- OTOMATİK CANLI İNTERNET ARAMASI ---
 def _clean_html(raw_html: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw_html or ""))).strip()
 
 def _unwrap_ddg_url(href: str) -> str:
-    if not href:
-        return ""
-    if href.startswith("//"):
-        href = "https:" + href
+    if not href: return ""
+    if href.startswith("//"): href = "https:" + href
     try:
         parsed = urlparse(href)
         if "duckduckgo.com" in parsed.netloc:
             qs = parse_qs(parsed.query)
-            if "uddg" in qs and qs["uddg"]:
-                return unquote(qs["uddg"][0])
-    except Exception:
-        pass
+            if "uddg" in qs and qs["uddg"]: return unquote(qs["uddg"][0])
+    except Exception: pass
     return href
 
 def should_auto_search(prompt: str) -> bool:
     p = (prompt or "").strip().lower()
-    if not p:
-        return False
-    return p.startswith("/ara ") or any(kw in f" {p} " for kw in WEB_SEARCH_KEYWORDS)
+    return bool(p) and (p.startswith("/ara ") or any(kw in f" {p} " for kw in WEB_SEARCH_KEYWORDS))
 
 def live_web_search(query: str, max_results: int = 5) -> list[dict]:
     results = []
     try:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"
-        }
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36", "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"}
         resp = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "tr-tr"}, headers=headers, timeout=10)
-        if resp.status_code != 200 or not resp.text:
-            return []
-        blocks = re.findall(
-            r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
-            r'(?:.*?<a[^>]*class="result__snippet"[^>]*>(.*?)</a>|.*?<div[^>]*class="result__snippet"[^>]*>(.*?)</div>)?',
-            resp.text, re.DOTALL
-        )
+        if resp.status_code != 200 or not resp.text: return []
+        blocks = re.findall(r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>(?:.*?<a[^>]*class="result__snippet"[^>]*>(.*?)</a>|.*?<div[^>]*class="result__snippet"[^>]*>(.*?)</div>)?', resp.text, re.DOTALL)
         for href, title_html, s1, s2 in blocks:
             url = _unwrap_ddg_url(href)
-            if not url.startswith("http"):
-                continue
+            if not url.startswith("http"): continue
             title = _clean_html(title_html)
-            if not title:
-                continue
+            if not title: continue
             results.append({"title": title[:120], "url": url, "snippet": _clean_html(s1 or s2 or "")[:320]})
-            if len(results) >= max_results:
-                break
+            if len(results) >= max_results: break
     except Exception as e:
         print(f"Canlı web arama hatası: {e}")
     return results
@@ -270,80 +262,54 @@ def live_web_search(query: str, max_results: int = 5) -> list[dict]:
 def get_maintenance_state() -> dict:
     settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {})
     m = settings.get("maintenance", {}) if isinstance(settings, dict) else {}
-    enabled = bool(m.get("enabled", False))
-    end_ts = int(m.get("end_timestamp", 0) or 0)
-    now_ts = int(time.time())
-    return {
-        "enabled": enabled,
-        "end_timestamp": end_ts,
-        "end_date_tr": datetime.fromtimestamp(end_ts, tz=TR_TZ).strftime("%d.%m.%Y %H:%M") if end_ts > 0 else "",
-        "server_now": now_ts,
-        "remaining_seconds": max(0, end_ts - now_ts) if enabled else 0,
-        "message": (m.get("message") or DEFAULT_MAINTENANCE_MSG).strip()
-    }
+    enabled, end_ts, now_ts = bool(m.get("enabled", False)), int(m.get("end_timestamp", 0) or 0), int(time.time())
+    return {"enabled": enabled, "end_timestamp": end_ts, "end_date_tr": datetime.fromtimestamp(end_ts, tz=TR_TZ).strftime("%d.%m.%Y %H:%M") if end_ts > 0 else "", "server_now": now_ts, "remaining_seconds": max(0, end_ts - now_ts) if enabled else 0, "message": (m.get("message") or DEFAULT_MAINTENANCE_MSG).strip()}
 
 def check_maintenance_for_user(user: dict):
-    state = get_maintenance_state()
-    if state["enabled"] and not public_user_info(user)["is_admin"]:
+    if get_maintenance_state()["enabled"] and not public_user_info(user)["is_admin"]:
         raise HTTPException(status_code=503, detail="Site şu an bakım modundadır.")
 
-def clean_text_for_tts(text: str) -> str:
+def clean_text_for_tts(text: str, max_len: int = 2000) -> str:
     cleaned = re.sub(r"```[\s\S]*?```", " Kod bloğu ekranda gösterildi. ", text)
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
     cleaned = re.sub(r"[*_#>\[\]()~|]", " ", cleaned)
     cleaned = re.sub(r"https?://\S+", " bağlantı ", cleaned)
-    return re.sub(r"\s+", " ", cleaned).strip()[:2000]
+    return re.sub(r"\s+", " ", cleaned).strip()[:max_len]
 
-async def text_to_speech_b64(text: str, voice_name: str = "tr-TR-EmelNeural"):
-    clean_text = clean_text_for_tts(text)
-    if not clean_text:
-        return None
-    if voice_name not in ALLOWED_VOICES:
-        voice_name = "tr-TR-EmelNeural"
+async def text_to_speech_b64(text: str, voice_name: str = "tr-TR-EmelNeural", max_len: int = 2000):
+    clean_text = clean_text_for_tts(text, max_len=max_len)
+    if not clean_text: return None
+    if voice_name not in ALLOWED_VOICES: voice_name = "tr-TR-EmelNeural"
     if HAS_EDGE_TTS:
         try:
             comm = edge_tts.Communicate(clean_text, voice=voice_name, rate="+4%")
             buf = BytesIO()
             async for ch in comm.stream():
-                if ch["type"] == "audio":
-                    buf.write(ch["data"])
-            if buf.getvalue():
-                return base64.b64encode(buf.getvalue()).decode("utf-8")
-        except Exception:
-            pass
+                if ch["type"] == "audio": buf.write(ch["data"])
+            if buf.getvalue(): return base64.b64encode(buf.getvalue()).decode("utf-8")
+        except Exception: pass
     if HAS_GTTS:
         try:
             fp = BytesIO()
-            gTTS(text=clean_text[:1500], lang="tr").write_to_fp(fp)
+            gTTS(text=clean_text[:min(max_len, 2500)], lang="tr").write_to_fp(fp)
             fp.seek(0)
             return base64.b64encode(fp.read()).decode("utf-8")
-        except Exception:
-            pass
+        except Exception: pass
     return None
 
 def enhance_image_prompt(tr_prompt: str) -> str:
     try:
-        res = client.chat.completions.create(
-            model=FIXED_MODEL,
-            messages=[
-                {"role": "system", "content": "Translate the user's image description into a concise, vivid English prompt for an AI image generator. Output ONLY the English prompt."},
-                {"role": "user", "content": tr_prompt}
-            ], stream=False
-        )
+        res = client.chat.completions.create(model=FIXED_MODEL, messages=[{"role": "system", "content": "Translate the user's image description into a concise, vivid English prompt for an AI image generator. Output ONLY the English prompt."}, {"role": "user", "content": tr_prompt}], stream=False)
         en = res.choices[0].message.content.strip().strip('"')
-        if en:
-            return en
-    except Exception:
-        pass
+        if en: return en
+    except Exception: pass
     return tr_prompt
 
 def fetch_generated_image(prompt: str, aspect: str = "square"):
     w, h = {"square": (1024, 1024), "landscape": (1024, 640), "portrait": (640, 1024)}.get(aspect, (1024, 1024))
     en_prompt = enhance_image_prompt(prompt)
-    url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?width={w}&height={h}&nologo=true&seed={random.randint(1, 999999)}"
-    resp = requests.get(url, timeout=45, headers={"User-Agent": "VektorAI/1.0"})
-    if resp.status_code != 200 or not resp.content:
-        raise HTTPException(status_code=502, detail="Görsel servisi yanıt vermiyor.")
+    resp = requests.get(f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?width={w}&height={h}&nologo=true&seed={random.randint(1, 999999)}", timeout=45, headers={"User-Agent": "VektorAI/1.0"})
+    if resp.status_code != 200 or not resp.content: raise HTTPException(status_code=502, detail="Görsel servisi yanıt vermiyor.")
     return base64.b64encode(resp.content).decode("utf-8"), resp.headers.get("content-type", "image/jpeg").split(";")[0], en_prompt
 
 def get_client_ip(request: Request) -> str:
@@ -351,8 +317,7 @@ def get_client_ip(request: Request) -> str:
     return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "Bilinmiyor")
 
 def parse_device(ua: str) -> str:
-    if not ua:
-        return "Bilinmeyen Cihaz"
+    if not ua: return "Bilinmeyen Cihaz"
     os_name = next((k for k in ["iPhone", "iPad", "Android", "Windows", "Macintosh", "Linux"] if k in ua), "Diğer").replace("Macintosh", "Mac")
     browser = "Edge" if "Edg/" in ua else ("Chrome" if "Chrome/" in ua else ("Safari" if "Safari/" in ua else ("Firefox" if "Firefox/" in ua else "Tarayıcı")))
     return f"{os_name} • {browser}"
@@ -361,18 +326,9 @@ def log_visitor(request: Request, event: str, email: str = "", name: str = ""):
     try:
         now_tr = datetime.now(TR_TZ)
         logs = load_store(LOGS_KEY, LOGS_FILE, [])
-        logs.insert(0, {
-            "time": now_tr.strftime("%d.%m.%Y %H:%M:%S"),
-            "date": now_tr.strftime("%Y-%m-%d"),
-            "ip": get_client_ip(request),
-            "email": email.lower() if email else "Misafir",
-            "name": name or ("Misafir" if not email else email.split("@")[0]),
-            "event": event,
-            "device": parse_device(request.headers.get("user-agent", ""))
-        })
+        logs.insert(0, {"time": now_tr.strftime("%d.%m.%Y %H:%M:%S"), "date": now_tr.strftime("%Y-%m-%d"), "ip": get_client_ip(request), "email": email.lower() if email else "Misafir", "name": name or ("Misafir" if not email else email.split("@")[0]), "event": event, "device": parse_device(request.headers.get("user-agent", ""))})
         save_store(LOGS_KEY, LOGS_FILE, logs[:500])
-    except Exception:
-        pass
+    except Exception: pass
 
 # --- KULLANICI & TOKEN ---
 def hash_password(password: str, salt: str | None = None):
@@ -394,33 +350,28 @@ def get_user_chats(email: str):
 
 def make_unique_chat_title(existing_names: set, base_title: str) -> str:
     clean = re.sub(r"\s+", " ", base_title).strip().strip(".,!?;:")
-    if len(clean) > 34:
-        clean = clean[:34].rsplit(" ", 1)[0].strip() + "..."
+    if len(clean) > 34: clean = clean[:34].rsplit(" ", 1)[0].strip() + "..."
     candidate, idx = clean or "Yeni Sohbet", 2
     while candidate in existing_names:
-        candidate = f"{clean or 'Yeni Sohbet'} ({idx})"
-        idx += 1
+        candidate = f"{clean or 'Yeni Sohbet'} ({idx})"; idx += 1
     return candidate
 
 def get_or_create_user(email: str, name: str, picture: str = "", auth_provider: str = "google"):
     users = load_store(USERS_KEY, USERS_FILE, {})
-    email, today = email.lower().strip(), date.today().isoformat()
-    is_root = email in ADMIN_EMAILS
+    email, today, is_root = email.lower().strip(), date.today().isoformat(), email.lower().strip() in ADMIN_EMAILS
     if email not in users:
         users[email] = {"email": email, "name": name or email.split("@")[0], "picture": picture, "auth_provider": auth_provider, "is_admin": is_root, "is_plus": is_root, "daily_date": today, "daily_used": 0, "created_at": datetime.now(TR_TZ).isoformat()}
     else:
         if name: users[email]["name"] = name
         if picture: users[email]["picture"] = picture
         if is_root: users[email]["is_admin"] = users[email]["is_plus"] = True
-        if users[email].get("daily_date") != today:
-            users[email]["daily_date"], users[email]["daily_used"] = today, 0
+        if users[email].get("daily_date") != today: users[email]["daily_date"], users[email]["daily_used"] = today, 0
     save_store(USERS_KEY, USERS_FILE, users)
     return users[email]
 
 def public_user_info(user: dict):
     email = user["email"].lower()
-    is_root = email in ADMIN_EMAILS
-    is_admin = bool(user.get("is_admin", False)) or is_root
+    is_root, is_admin = email in ADMIN_EMAILS, bool(user.get("is_admin", False)) or (email in ADMIN_EMAILS)
     is_plus = bool(user.get("is_plus", False)) or is_admin
     return {"email": user["email"], "name": user["name"], "picture": user.get("picture", ""), "auth_provider": user.get("auth_provider", "email"), "is_admin": is_admin, "is_root_admin": is_root, "is_plus": is_plus, "daily_used": int(user.get("daily_used", 0)), "daily_limit": None if is_plus else FREE_DAILY_LIMIT}
 
@@ -428,8 +379,7 @@ def increment_daily_usage(email: str):
     users = load_store(USERS_KEY, USERS_FILE, {})
     today = date.today().isoformat()
     if email in users:
-        if users[email].get("daily_date") != today:
-            users[email]["daily_date"], users[email]["daily_used"] = today, 0
+        if users[email].get("daily_date") != today: users[email]["daily_date"], users[email]["daily_used"] = today, 0
         users[email]["daily_used"] += 1
         save_store(USERS_KEY, USERS_FILE, users)
         return users[email]
@@ -441,46 +391,34 @@ def _sign_token(payload: dict, secret: str) -> str:
 
 def _verify_token(token: str, secret: str) -> dict:
     raw, sig = token.split(".", 1)
-    if not hmac.compare_digest(sig, hmac.new(secret.encode(), raw.encode(), hashlib.sha256).hexdigest()):
-        raise ValueError("Geçersiz imza")
+    if not hmac.compare_digest(sig, hmac.new(secret.encode(), raw.encode(), hashlib.sha256).hexdigest()): raise ValueError("Geçersiz imza")
     payload = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode())
-    if payload.get("exp", 0) < time.time():
-        raise ValueError("Süre doldu")
+    if payload.get("exp", 0) < time.time(): raise ValueError("Süre doldu")
     return payload
 
 def create_session_token(email: str, remember: bool = True) -> str:
     return _sign_token({"email": email.lower(), "exp": int(time.time()) + (86400 * 30 if remember else 86400)}, SESSION_SECRET)
 
 def get_current_user(authorization: str | None = Header(default=None)):
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Giriş yapmanız gerekiyor.")
-    try:
-        email = _verify_token(authorization.split(" ", 1)[1].strip(), SESSION_SECRET)["email"]
-    except Exception:
-        raise HTTPException(status_code=401, detail="Oturum geçersiz. Lütfen tekrar giriş yapın.")
+    if not authorization or not authorization.startswith("Bearer "): raise HTTPException(status_code=401, detail="Giriş yapmanız gerekiyor.")
+    try: email = _verify_token(authorization.split(" ", 1)[1].strip(), SESSION_SECRET)["email"]
+    except Exception: raise HTTPException(status_code=401, detail="Oturum geçersiz. Lütfen tekrar giriş yapın.")
     users = load_store(USERS_KEY, USERS_FILE, {})
-    if email not in users:
-        raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı.")
+    if email not in users: raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı.")
     return get_or_create_user(email, users[email].get("name", ""), users[email].get("picture", ""))
 
 def require_analytics_auth(authorization: str | None = Header(default=None)):
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Şifre gerekiyor.")
+    if not authorization or not authorization.startswith("Bearer "): raise HTTPException(status_code=401, detail="Şifre gerekiyor.")
     try:
-        p = _verify_token(authorization.split(" ", 1)[1].strip(), SESSION_SECRET + ":analytics")
-        if p.get("scope") != "analytics":
-            raise ValueError()
+        if _verify_token(authorization.split(" ", 1)[1].strip(), SESSION_SECRET + ":analytics").get("scope") != "analytics": raise ValueError()
         return True
-    except Exception:
-        raise HTTPException(status_code=401, detail="Oturum geçersiz.")
+    except Exception: raise HTTPException(status_code=401, detail="Oturum geçersiz.")
 
 def require_plus(user: dict):
-    if not public_user_info(user)["is_plus"]:
-        raise HTTPException(status_code=403, detail="Bu özellik Vektor Plus üyelerine özeldir.")
+    if not public_user_info(user)["is_plus"]: raise HTTPException(status_code=403, detail="Bu özellik Vektor Plus üyelerine özeldir.")
 
 def require_admin(user: dict):
-    if not public_user_info(user)["is_admin"]:
-        raise HTTPException(status_code=403, detail="Bu işlem için yetki gerekiyor.")
+    if not public_user_info(user)["is_admin"]: raise HTTPException(status_code=403, detail="Bu işlem için yetki gerekiyor.")
 
 # --- MODELLER ---
 class GoogleAuthRequest(BaseModel): credential: str; remember: bool = True
@@ -499,142 +437,39 @@ class CodeRequest(BaseModel): code: str
 class DebugRequest(BaseModel): code: str; error: str
 class QuizRequest(BaseModel): topic: str
 
-# --- GİZLİ YÖNETİM PANELİ (SADECE DOĞRULANMIŞ ADMIN'E GİDER) ---
+# --- GİZLİ YÖNETİM PANELİ ---
 ADMIN_PANEL_HTML = r"""
 <div class="scroll-pane">
-  <div class="admin-header-row">
-    <h3>👑 Yönetici Paneli</h3>
-    <div style="display:flex; align-items:center; gap:8px;">
-      <span id="adminLastUpdated" style="font-size:11px; color:var(--text-muted);"></span>
-      <button class="btn" onclick="loadAdminPanel()">🔄 Yenile</button>
-    </div>
-  </div>
+  <div class="admin-header-row"><h3>👑 Yönetici Paneli</h3><div style="display:flex;align-items:center;gap:8px;"><span id="adminLastUpdated" style="font-size:11px;color:var(--text-muted);"></span><button class="btn" onclick="loadAdminPanel()">🔄 Yenile</button></div></div>
   <div id="dbStatusBox"></div>
-  <div class="admin-card">
-    <div style="font-weight:700; font-size:14px;">💾 Veritabanı Yedekleme &amp; Neon'a Taşıma</div>
-    <div class="admin-action-bar">
-      <button class="btn btn-primary" onclick="downloadBackup()">📥 Yedeği İndir (.json)</button>
-      <label class="btn btn-gold" style="cursor:pointer;">📤 Yedek Geri Yükle (.json)<input id="restoreFileInput" type="file" accept=".json" style="display:none;" onchange="restoreBackup(this)" /></label>
-    </div>
-  </div>
-  <div class="admin-card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-      <span style="font-weight:700; font-size:14px;">🛠️ Bakım Modu (7 Günlük Kalıcı Sayaç)</span>
-      <span id="adminMaintStatus" style="font-size:12px; color:var(--text-muted);">Kapalı</span>
-    </div>
-    <input id="maintMsgInput" class="text-field" type="text" placeholder="Bakım mesajı..." />
-    <div class="admin-action-bar">
-      <button class="btn btn-gold" onclick="setMaintenance(true)">🛠️ Bakım Modunu Aç (7 Gün)</button>
-      <button class="btn btn-danger" onclick="setMaintenance(false)">✅ Bakım Modunu Kapat</button>
-    </div>
-  </div>
-  <div class="stat-row">
-    <div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div>
-    <div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div>
-    <div class="stat-card"><div>Adminler</div><div id="statAdminUsers" class="num">0</div></div>
-    <div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div>
-  </div>
-  <div class="admin-card">
-    <div style="font-weight:700; font-size:14px;">➕ Yeni Hesap Ekle</div>
-    <div class="admin-grid">
-      <input id="newAccName" class="text-field" type="text" placeholder="Ad Soyad" />
-      <input id="newAccEmail" class="text-field" type="email" placeholder="E-posta adresi" />
-      <input id="newAccPass" class="text-field" type="password" placeholder="Şifre (en az 6 karakter)" />
-    </div>
-    <div class="admin-action-bar">
-      <label class="remember-row"><input id="newAccPlus" type="checkbox" /> <span>⚡ Plus olsun</span></label>
-      <label class="remember-row" style="margin-left:10px;"><input id="newAccAdmin" type="checkbox" /> <span>👑 Admin olsun</span></label>
-      <button class="btn btn-primary" style="margin-left:auto;" onclick="adminCreateUser()">➕ Hesap Ekle</button>
-    </div>
-  </div>
-  <div id="adminActionMsg" style="font-size:13px; min-height:18px;"></div>
-  <div id="pendingReqsBox"></div>
-  <div class="admin-table-wrap">
-    <table class="admin-table">
-      <thead><tr><th>Ad</th><th>E-posta</th><th>Yetki / Plan</th><th>Mesaj</th><th>İşlemler</th></tr></thead>
-      <tbody id="adminUsersBody"></tbody>
-    </table>
-  </div>
+  <div class="admin-card"><div style="font-weight:700;font-size:14px;">💾 Veritabanı Yedekleme &amp; Neon'a Taşıma</div><div class="admin-action-bar"><button class="btn btn-primary" onclick="downloadBackup()">📥 Yedeği İndir (.json)</button><label class="btn btn-gold" style="cursor:pointer;">📤 Yedek Geri Yükle (.json)<input id="restoreFileInput" type="file" accept=".json" style="display:none;" onchange="restoreBackup(this)" /></label></div></div>
+  <div class="admin-card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"><span style="font-weight:700;font-size:14px;">🛠️ Bakım Modu (7 Günlük Kalıcı Sayaç)</span><span id="adminMaintStatus" style="font-size:12px;color:var(--text-muted);">Kapalı</span></div><input id="maintMsgInput" class="text-field" type="text" placeholder="Bakım mesajı..." /><div class="admin-action-bar"><button class="btn btn-gold" onclick="setMaintenance(true)">🛠️ Bakım Modunu Aç (7 Gün)</button><button class="btn btn-danger" onclick="setMaintenance(false)">✅ Bakım Modunu Kapat</button></div></div>
+  <div class="stat-row"><div class="stat-card"><div>Toplam Kullanıcı</div><div id="statTotalUsers" class="num">0</div></div><div class="stat-card"><div>Plus Üyeler</div><div id="statPlusUsers" class="num">0</div></div><div class="stat-card"><div>Adminler</div><div id="statAdminUsers" class="num">0</div></div><div class="stat-card"><div>Bekleyen Talepler</div><div id="statPendingReqs" class="num">0</div></div></div>
+  <div class="admin-card"><div style="font-weight:700;font-size:14px;">➕ Yeni Hesap Ekle</div><div class="admin-grid"><input id="newAccName" class="text-field" placeholder="Ad Soyad" /><input id="newAccEmail" class="text-field" type="email" placeholder="E-posta" /><input id="newAccPass" class="text-field" type="password" placeholder="Şifre (6+)" /></div><div class="admin-action-bar"><label class="remember-row"><input id="newAccPlus" type="checkbox" /> <span>⚡ Plus</span></label><label class="remember-row" style="margin-left:10px;"><input id="newAccAdmin" type="checkbox" /> <span>👑 Admin</span></label><button class="btn btn-primary" style="margin-left:auto;" onclick="adminCreateUser()">➕ Ekle</button></div></div>
+  <div id="adminActionMsg" style="font-size:13px;min-height:18px;"></div><div id="pendingReqsBox"></div>
+  <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Ad</th><th>E-posta</th><th>Yetki / Plan</th><th>Mesaj</th><th>İşlemler</th></tr></thead><tbody id="adminUsersBody"></tbody></table></div>
 </div>
 """
 
 ADMIN_PANEL_JS = r"""
-window.setAdminMsg = (t, ok=true) => { const e = document.getElementById("adminActionMsg"); if(e){ e.style.color = ok?"#4ade80":"#f87171"; e.textContent = t; } };
-window.downloadBackup = async () => {
-  try {
-    const r = await fetch("/api/admin/backup", { headers: authHeaders() });
-    if (!r.ok) { setAdminMsg((await r.json()).detail || "İndirilemedi.", false); return; }
-    const u = URL.createObjectURL(await r.blob()), a = document.createElement("a");
-    a.href = u; a.download = `vektor-ai-yedek-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(u);
-    setAdminMsg("📥 Yedek indirildi!", true);
-  } catch(e){ setAdminMsg("Hata: "+e.message, false); }
-};
-window.restoreBackup = async (el) => {
-  const f = el.files[0]; if(!f) return;
-  if(!confirm("Yedek dosyası mevcut verilerin üzerine yazılacak. Devam?")){ el.value=""; return; }
-  const fd = new FormData(); fd.append("file", f);
-  try {
-    const r = await fetch("/api/admin/restore", { method:"POST", headers: authHeaders(), body: fd });
-    const d = await r.json(); setAdminMsg(d.message || d.detail || "Başarısız.", r.ok);
-    if(r.ok) loadAdminPanel();
-  } catch(e){ setAdminMsg("Hata: "+e.message, false); } finally { el.value=""; }
-};
-window.setMaintenance = async (enabled) => {
-  const msg = document.getElementById("maintMsgInput").value.trim();
-  const r = await fetch("/api/admin/maintenance", { method:"POST", headers: authHeaders({"Content-Type":"application/json"}), body: JSON.stringify({ enabled, days: 7, message: msg || "Sizlere daha iyi hizmet verebilmek için Vektor AI'ı güncelliyoruz." }) });
-  const d = await r.json(); setAdminMsg(d.message || d.detail || "Güncellenemedi.", r.ok);
-  if(r.ok && d.maintenance){ maintenanceState = d.maintenance; document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(maintenanceState.enabled)); loadAdminPanel(); }
-};
-window.loadAdminPanel = async () => {
-  try {
-    const r = await fetch("/api/admin/overview", { headers: authHeaders() });
-    if(!r.ok){ setAdminMsg("Veri alınamadı (HTTP "+r.status+")", false); return; }
-    const d = await r.json();
-    document.getElementById("adminLastUpdated").textContent = "Otomatik güncel • " + new Date().toLocaleTimeString("tr-TR");
-    document.getElementById("dbStatusBox").innerHTML = d.db_connected
-      ? `<div class="info-box">🟢 PostgreSQL${d.encrypted ? " + AES şifreleme" : ""} aktif.</div>`
-      : `<div class="warn-box">⚠️ DATABASE_URL bağlı değil.</div>`;
-    if(d.maintenance){
-      maintenanceState = d.maintenance;
-      document.getElementById("adminMaintBanner").classList.toggle("open", Boolean(d.maintenance.enabled));
-      const s = document.getElementById("adminMaintStatus");
-      if(d.maintenance.enabled){ s.style.color="#facc15"; s.textContent=`🛠️ Açık • Kalan: ${Math.floor((d.maintenance.remaining_seconds||0)/86400)}g ${Math.floor(((d.maintenance.remaining_seconds||0)%86400)/3600)}s`; }
-      else { s.style.color="#4ade80"; s.textContent="🟢 Kapalı"; }
-      const mf = document.getElementById("maintMsgInput"); if(!mf.value) mf.value = d.maintenance.message || "";
-    }
-    const reqs = Array.isArray(d.pending_requests)?d.pending_requests:[], users = Array.isArray(d.users)?d.users:[];
-    const me = (currentUser?.email||"").toLowerCase();
-    document.getElementById("statTotalUsers").textContent = d.total_users ?? users.length;
-    document.getElementById("statPlusUsers").textContent = d.plus_users ?? 0;
-    document.getElementById("statAdminUsers").textContent = d.admin_users ?? 0;
-    document.getElementById("statPendingReqs").textContent = reqs.length;
-    document.getElementById("pendingReqsBox").innerHTML = reqs.length ? `<div class="info-box"><b>⏳ Bekleyen Plus Talepleri:</b><br/>` + reqs.map(x => { const em = String(x.email||"").replace(/\\/g,"\\\\").replace(/'/g,"\\'"); return `<div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>${escHtml(x.name)} (${escHtml(x.email)}) — <b>${escHtml(x.plan)}</b></span><div style="display:flex;gap:6px;"><button class="btn btn-gold" onclick="adminTogglePlus('${em}',true)">⚡ Plus Ver</button><button class="btn btn-danger" onclick="adminTogglePlus('${em}',false)">Reddet</button></div></div>`; }).join("") + `</div>` : "";
-    document.getElementById("adminUsersBody").innerHTML = users.length ? users.map(u => {
-      const em = String(u.email||"").replace(/\\/g,"\\\\").replace(/'/g,"\\'"), prot = Boolean(u.is_root_admin) || String(u.email||"").toLowerCase()===me;
-      const role = u.is_root_admin?"👑 Ana Admin":(u.is_admin?"👑 Admin":(u.is_plus?"⚡ Plus":"Standart"));
-      return `<tr><td>${escHtml(u.name||"-")}</td><td>${escHtml(u.email)}</td><td>${role}</td><td>${Number(u.daily_used||0)}</td><td><div class="row-actions">${u.is_plus?`<button class="btn btn-danger" onclick="adminTogglePlus('${em}',false)">🚫 Plus Al</button>`:`<button class="btn btn-gold" onclick="adminTogglePlus('${em}',true)">⚡ Plus Ver</button>`}${prot?"":(u.is_admin?`<button class="btn btn-danger" onclick="adminToggleAdmin('${em}',false)">⬇️ Adminlik Al</button>`:`<button class="btn btn-sky" onclick="adminToggleAdmin('${em}',true)">👑 Adminlik Ver</button>`)}${prot?"":`<button class="btn btn-danger" onclick="adminDeleteUser('${em}')">🗑️ Sil</button>`}</div></td></tr>`;
-    }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">Liste boş.</td></tr>`;
-  } catch(e){ setAdminMsg("Hata: "+e.message, false); }
-};
-window.adminCreateUser = async () => {
-  const r = await fetch("/api/admin/create-user", { method:"POST", headers: authHeaders({"Content-Type":"application/json"}), body: JSON.stringify({ name:document.getElementById("newAccName").value.trim(), email:document.getElementById("newAccEmail").value.trim(), password:document.getElementById("newAccPass").value, is_plus:document.getElementById("newAccPlus").checked, is_admin:document.getElementById("newAccAdmin").checked }) });
-  const d = await r.json(); setAdminMsg(d.message||d.detail||"Eklenemedi.", r.ok);
-  if(r.ok){ ["newAccName","newAccEmail","newAccPass"].forEach(i=>document.getElementById(i).value=""); ["newAccPlus","newAccAdmin"].forEach(i=>document.getElementById(i).checked=false); loadAdminPanel(); }
-};
-window.adminTogglePlus = async (email, is_plus) => { const r = await fetch("/api/admin/toggle-plus", { method:"POST", headers: authHeaders({"Content-Type":"application/json"}), body: JSON.stringify({ email, is_plus }) }); const d = await r.json(); setAdminMsg(d.message||d.detail, r.ok); loadAdminPanel(); };
-window.adminToggleAdmin = async (email, is_admin) => { const r = await fetch("/api/admin/toggle-admin", { method:"POST", headers: authHeaders({"Content-Type":"application/json"}), body: JSON.stringify({ email, is_admin }) }); const d = await r.json(); setAdminMsg(d.message||d.detail, r.ok); loadAdminPanel(); };
-window.adminDeleteUser = async (email) => { if(!confirm(email+" silinsin mi?")) return; const r = await fetch(`/api/admin/users/${encodeURIComponent(email)}`, { method:"DELETE", headers: authHeaders() }); const d = await r.json(); setAdminMsg(d.message||d.detail, r.ok); loadAdminPanel(); };
+window.setAdminMsg=(t,ok=true)=>{const e=document.getElementById("adminActionMsg");if(e){e.style.color=ok?"#4ade80":"#f87171";e.textContent=t;}};
+window.downloadBackup=async()=>{try{const r=await fetch("/api/admin/backup",{headers:authHeaders()});if(!r.ok){setAdminMsg((await r.json()).detail||"İndirilemedi.",false);return;}const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download=`vektor-ai-yedek-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(u);setAdminMsg("📥 Yedek indirildi!",true);}catch(e){setAdminMsg("Hata: "+e.message,false);}};
+window.restoreBackup=async(el)=>{const f=el.files[0];if(!f)return;if(!confirm("Yedek verilerin üzerine yazılacak. Devam?")){el.value="";return;}const fd=new FormData();fd.append("file",f);try{const r=await fetch("/api/admin/restore",{method:"POST",headers:authHeaders(),body:fd}),d=await r.json();setAdminMsg(d.message||d.detail||"Başarısız.",r.ok);if(r.ok)loadAdminPanel();}catch(e){setAdminMsg("Hata: "+e.message,false);}finally{el.value="";}};
+window.setMaintenance=async(enabled)=>{const msg=document.getElementById("maintMsgInput").value.trim(),r=await fetch("/api/admin/maintenance",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({enabled,days:7,message:msg||"Vektor AI güncelleniyor."})}),d=await r.json();setAdminMsg(d.message||d.detail,r.ok);if(r.ok&&d.maintenance){maintenanceState=d.maintenance;document.getElementById("adminMaintBanner").classList.toggle("open",Boolean(d.maintenance.enabled));loadAdminPanel();}};
+window.loadAdminPanel=async()=>{try{const r=await fetch("/api/admin/overview",{headers:authHeaders()});if(!r.ok){setAdminMsg("Veri alınamadı (HTTP "+r.status+")",false);return;}const d=await r.json();document.getElementById("adminLastUpdated").textContent="Güncel • "+new Date().toLocaleTimeString("tr-TR");document.getElementById("dbStatusBox").innerHTML=d.db_connected?`<div class="info-box">🟢 PostgreSQL${d.encrypted?" + AES şifreleme":""} aktif.</div>`:`<div class="warn-box">⚠️ DATABASE_URL bağlı değil.</div>`;if(d.maintenance){maintenanceState=d.maintenance;document.getElementById("adminMaintBanner").classList.toggle("open",Boolean(d.maintenance.enabled));const s=document.getElementById("adminMaintStatus");if(d.maintenance.enabled){s.style.color="#facc15";s.textContent=`🛠️ Açık • ${Math.floor((d.maintenance.remaining_seconds||0)/86400)}g ${Math.floor(((d.maintenance.remaining_seconds||0)%86400)/3600)}s`;}else{s.style.color="#4ade80";s.textContent="🟢 Kapalı";}const mf=document.getElementById("maintMsgInput");if(!mf.value)mf.value=d.maintenance.message||"";}const reqs=Array.isArray(d.pending_requests)?d.pending_requests:[],users=Array.isArray(d.users)?d.users:[],me=(currentUser?.email||"").toLowerCase();document.getElementById("statTotalUsers").textContent=d.total_users??users.length;document.getElementById("statPlusUsers").textContent=d.plus_users??0;document.getElementById("statAdminUsers").textContent=d.admin_users??0;document.getElementById("statPendingReqs").textContent=reqs.length;document.getElementById("pendingReqsBox").innerHTML=reqs.length?`<div class="info-box"><b>⏳ Talepler:</b>`+reqs.map(x=>{const em=String(x.email||"").replace(/\\/g,"\\\\").replace(/'/g,"\\'");return`<div style="margin-top:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>${escHtml(x.name)} (${escHtml(x.email)}) — <b>${escHtml(x.plan)}</b></span><div style="display:flex;gap:6px;"><button class="btn btn-gold" onclick="adminTogglePlus('${em}',true)">⚡ Plus Ver</button><button class="btn btn-danger" onclick="adminTogglePlus('${em}',false)">Reddet</button></div></div>`;}).join("")+`</div>`:"";document.getElementById("adminUsersBody").innerHTML=users.length?users.map(u=>{const em=String(u.email||"").replace(/\\/g,"\\\\").replace(/'/g,"\\'"),prot=Boolean(u.is_root_admin)||String(u.email||"").toLowerCase()===me,role=u.is_root_admin?"👑 Ana Admin":(u.is_admin?"👑 Admin":(u.is_plus?"⚡ Plus":"Standart"));return`<tr><td>${escHtml(u.name||"-")}</td><td>${escHtml(u.email)}</td><td>${role}</td><td>${Number(u.daily_used||0)}</td><td><div class="row-actions">${u.is_plus?`<button class="btn btn-danger" onclick="adminTogglePlus('${em}',false)">🚫 Plus Al</button>`:`<button class="btn btn-gold" onclick="adminTogglePlus('${em}',true)">⚡ Plus Ver</button>`}${prot?"":(u.is_admin?`<button class="btn btn-danger" onclick="adminToggleAdmin('${em}',false)">⬇️ Adminlik Al</button>`:`<button class="btn btn-sky" onclick="adminToggleAdmin('${em}',true)">👑 Adminlik Ver</button>`)}${prot?"":`<button class="btn btn-danger" onclick="adminDeleteUser('${em}')">🗑️ Sil</button>`}</div></td></tr>`;}).join(""):`<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">Liste boş.</td></tr>`;}catch(e){setAdminMsg("Hata: "+e.message,false);}};
+window.adminCreateUser=async()=>{const r=await fetch("/api/admin/create-user",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({name:document.getElementById("newAccName").value.trim(),email:document.getElementById("newAccEmail").value.trim(),password:document.getElementById("newAccPass").value,is_plus:document.getElementById("newAccPlus").checked,is_admin:document.getElementById("newAccAdmin").checked})}),d=await r.json();setAdminMsg(d.message||d.detail,r.ok);if(r.ok){["newAccName","newAccEmail","newAccPass"].forEach(i=>document.getElementById(i).value="");["newAccPlus","newAccAdmin"].forEach(i=>document.getElementById(i).checked=false);loadAdminPanel();}};
+window.adminTogglePlus=async(email,is_plus)=>{const d=await(await fetch("/api/admin/toggle-plus",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({email,is_plus})})).json();setAdminMsg(d.message||d.detail,true);loadAdminPanel();};
+window.adminToggleAdmin=async(email,is_admin)=>{const d=await(await fetch("/api/admin/toggle-admin",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({email,is_admin})})).json();setAdminMsg(d.message||d.detail,true);loadAdminPanel();};
+window.adminDeleteUser=async(email)=>{if(!confirm(email+" silinsin mi?"))return;const d=await(await fetch(`/api/admin/users/${encodeURIComponent(email)}`,{method:"DELETE",headers:authHeaders()})).json();setAdminMsg(d.message||d.detail,true);loadAdminPanel();};
 """
 
-# --- SAYFALAR, SEO VE PWA ---
+# --- SAYFALAR, SEO, PWA ---
 @app.get("/", response_class=HTMLResponse)
 def serve_home(request: Request):
     log_visitor(request, "Site Açılışı")
     p = os.path.join("static", "index.html")
-    if not os.path.exists(p):
-        return HTMLResponse("<h3>static/index.html bulunamadı.</h3>", status_code=404)
-    with open(p, "r", encoding="utf-8") as f:
-        return HTMLResponse(pack_protected_html(f.read()))
+    if not os.path.exists(p): return HTMLResponse("<h3>static/index.html bulunamadı.</h3>", status_code=404)
+    with open(p, "r", encoding="utf-8") as f: return HTMLResponse(pack_protected_html(f.read()))
 
 @app.get("/robots.txt")
 def serve_robots():
@@ -647,18 +482,14 @@ def serve_sitemap():
 @app.get("/takip", response_class=HTMLResponse)
 def serve_analytics_page():
     p = os.path.join("static", "takip.html")
-    if not os.path.exists(p):
-        return HTMLResponse("<h3>Bulunamadı.</h3>", status_code=404)
-    with open(p, "r", encoding="utf-8") as f:
-        return HTMLResponse(pack_protected_html(f.read()))
+    if not os.path.exists(p): return HTMLResponse("<h3>Bulunamadı.</h3>", status_code=404)
+    with open(p, "r", encoding="utf-8") as f: return HTMLResponse(pack_protected_html(f.read()))
 
 @app.get("/manifest.json")
-def serve_manifest():
-    return FileResponse(os.path.join("static", "manifest.json"), media_type="application/manifest+json")
+def serve_manifest(): return FileResponse(os.path.join("static", "manifest.json"), media_type="application/manifest+json")
 
 @app.get("/sw.js")
-def serve_sw():
-    return FileResponse(os.path.join("static", "sw.js"), media_type="application/javascript", headers={"Service-Worker-Allowed": "/"})
+def serve_sw(): return FileResponse(os.path.join("static", "sw.js"), media_type="application/javascript", headers={"Service-Worker-Allowed": "/"})
 
 @app.get("/api/config")
 def get_config():
@@ -667,8 +498,7 @@ def get_config():
 # --- ANALYTICS ---
 @app.post("/api/analytics/login")
 def analytics_login(req: AnalyticsLoginRequest):
-    if not hmac.compare_digest(req.password, ANALYTICS_PASSWORD):
-        raise HTTPException(status_code=401, detail="Şifre hatalı.")
+    if not hmac.compare_digest(req.password, ANALYTICS_PASSWORD): raise HTTPException(status_code=401, detail="Şifre hatalı.")
     return {"token": _sign_token({"scope": "analytics", "exp": int(time.time()) + 86400 * 7}, SESSION_SECRET + ":analytics")}
 
 @app.get("/api/analytics/logs")
@@ -679,43 +509,36 @@ def analytics_logs(_: bool = Depends(require_analytics_auth)):
 
 @app.delete("/api/analytics/logs")
 def analytics_clear_logs(_: bool = Depends(require_analytics_auth)):
-    save_store(LOGS_KEY, LOGS_FILE, [])
-    return {"message": "Temizlendi."}
+    save_store(LOGS_KEY, LOGS_FILE, []); return {"message": "Temizlendi."}
 
 # --- AUTH ---
 @app.post("/api/auth/register")
 def auth_register(req: RegisterRequest, request: Request):
     email, name = req.email.strip().lower(), req.name.strip()
-    if not name: raise HTTPException(status_code=400, detail="Ad Soyad boş olamaz.")
-    if not is_valid_email(email): raise HTTPException(status_code=400, detail="Geçerli bir e-posta girin.")
-    if len(req.password) < 6: raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalı.")
+    if not name or not is_valid_email(email) or len(req.password) < 6: raise HTTPException(status_code=400, detail="Bilgileri kontrol edin.")
     users = load_store(USERS_KEY, USERS_FILE, {})
     if email in users: raise HTTPException(status_code=400, detail="Bu e-posta zaten kayıtlı.")
     pw_hash, salt = hash_password(req.password)
     is_admin = email in ADMIN_EMAILS
     users[email] = {"email": email, "name": name, "picture": "", "auth_provider": "email", "password_hash": pw_hash, "password_salt": salt, "is_admin": is_admin, "is_plus": is_admin, "daily_date": date.today().isoformat(), "daily_used": 0, "created_at": datetime.now(TR_TZ).isoformat()}
-    save_store(USERS_KEY, USERS_FILE, users)
-    log_visitor(request, "Kayıt Olundu", email, name)
+    save_store(USERS_KEY, USERS_FILE, users); log_visitor(request, "Kayıt Olundu", email, name)
     return {"token": create_session_token(email, req.remember), "user": public_user_info(users[email])}
 
 @app.post("/api/auth/login")
 def auth_login(req: LoginRequest, request: Request):
     email = req.email.strip().lower()
     users = load_store(USERS_KEY, USERS_FILE, {})
-    if email not in users: raise HTTPException(status_code=401, detail="Kayıtlı hesap bulunamadı.")
+    if email not in users: raise HTTPException(status_code=401, detail="Hesap bulunamadı.")
     u = users[email]
-    if u.get("auth_provider") == "google" and not u.get("password_hash"):
-        raise HTTPException(status_code=400, detail="Google ile Giriş Yap butonunu kullanın.")
-    if not verify_password(req.password, u.get("password_hash", ""), u.get("password_salt", "")):
-        raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
+    if u.get("auth_provider") == "google" and not u.get("password_hash"): raise HTTPException(status_code=400, detail="Google ile Giriş Yap butonunu kullanın.")
+    if not verify_password(req.password, u.get("password_hash", ""), u.get("password_salt", "")): raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
     u = get_or_create_user(email, u.get("name", ""), u.get("picture", ""), u.get("auth_provider", "email"))
     log_visitor(request, "Giriş Yapıldı", u["email"], u["name"])
     return {"token": create_session_token(email, req.remember), "user": public_user_info(u)}
 
 @app.post("/api/auth/google")
 def auth_google(req: GoogleAuthRequest, request: Request):
-    if not GOOGLE_CLIENT_ID or not HAS_GOOGLE_AUTH:
-        raise HTTPException(status_code=500, detail="Google girişi yapılandırılmadı.")
+    if not GOOGLE_CLIENT_ID or not HAS_GOOGLE_AUTH: raise HTTPException(status_code=500, detail="Google girişi yapılandırılmadı.")
     try:
         info = id_token.verify_oauth2_token(req.credential, google_requests.Request(), GOOGLE_CLIENT_ID)
         email = info.get("email")
@@ -723,41 +546,32 @@ def auth_google(req: GoogleAuthRequest, request: Request):
         u = get_or_create_user(email, info.get("name", email.split("@")[0]), info.get("picture", ""), "google")
         log_visitor(request, "Google Girişi", u["email"], u["name"])
         return {"token": create_session_token(u["email"], req.remember), "user": public_user_info(u)}
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Google doğrulama başarısız: {e}")
+    except Exception as e: raise HTTPException(status_code=401, detail=f"Google doğrulama başarısız: {e}")
 
 @app.get("/api/me")
-def get_me(user: dict = Depends(get_current_user)):
-    return {"user": public_user_info(user), "maintenance": get_maintenance_state()}
+def get_me(user: dict = Depends(get_current_user)): return {"user": public_user_info(user), "maintenance": get_maintenance_state()}
 
 # --- PLUS ---
 @app.post("/api/plus/activate")
 def activate_plus(req: PlusCodeRequest, user: dict = Depends(get_current_user)):
-    if req.code.strip().upper() not in PLUS_CODES:
-        raise HTTPException(status_code=400, detail="Geçersiz aktivasyon kodu.")
-    users = load_store(USERS_KEY, USERS_FILE, {})
-    users[user["email"]]["is_plus"] = True
-    save_store(USERS_KEY, USERS_FILE, users)
+    if req.code.strip().upper() not in PLUS_CODES: raise HTTPException(status_code=400, detail="Geçersiz kod.")
+    users = load_store(USERS_KEY, USERS_FILE, {}); users[user["email"]]["is_plus"] = True; save_store(USERS_KEY, USERS_FILE, users)
     return {"message": "Vektor Plus aktif edildi!", "user": public_user_info(users[user["email"]])}
 
 @app.post("/api/plus/request")
 def request_plus(req: PlusPlanRequest, user: dict = Depends(get_current_user)):
     reqs = [r for r in load_store(REQUESTS_KEY, REQUESTS_FILE, []) if r.get("email") != user["email"]]
     reqs.append({"email": user["email"], "name": user["name"], "plan": req.plan, "status": "pending", "created_at": datetime.now(TR_TZ).strftime("%d.%m.%Y %H:%M")})
-    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs)
-    return {"message": f"{req.plan} talebiniz alındı!"}
+    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs); return {"message": f"{req.plan} talebiniz alındı!"}
 
 # --- ADMIN API ---
 @app.get("/api/admin/ui")
-def admin_ui(user: dict = Depends(get_current_user)):
-    require_admin(user)
-    return {"html": ADMIN_PANEL_HTML, "js": ADMIN_PANEL_JS}
+def admin_ui(user: dict = Depends(get_current_user)): require_admin(user); return {"html": ADMIN_PANEL_HTML, "js": ADMIN_PANEL_JS}
 
 @app.get("/api/admin/overview")
 def admin_overview(user: dict = Depends(get_current_user)):
     require_admin(user)
-    users = load_store(USERS_KEY, USERS_FILE, {})
-    reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
+    users, reqs = load_store(USERS_KEY, USERS_FILE, {}), load_store(REQUESTS_KEY, REQUESTS_FILE, [])
     ul = [public_user_info(u) for u in users.values()]
     return {"db_connected": USE_DB, "encrypted": bool(FERNET_CIPHER), "maintenance": get_maintenance_state(), "total_users": len(ul), "plus_users": sum(1 for u in ul if u["is_plus"]), "admin_users": sum(1 for u in ul if u["is_admin"]), "pending_requests": [r for r in reqs if r.get("status") == "pending"], "users": sorted(ul, key=lambda x: (not x["is_admin"], not x["is_plus"], x["email"]))}
 
@@ -773,72 +587,52 @@ async def admin_restore_backup(file: UploadFile = File(...), user: dict = Depend
     try:
         payload = json.loads((await file.read()).decode("utf-8"))
         if not isinstance(payload, dict): raise ValueError("Geçersiz format.")
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Okunamadı: {e}")
+    except Exception as e: raise HTTPException(status_code=400, detail=f"Okunamadı: {e}")
     parts = []
     for key, fpath, typ, label in [(USERS_KEY, USERS_FILE, dict, "kullanıcı"), (CHATS_KEY, CHATS_FILE, dict, "sohbet"), (REQUESTS_KEY, REQUESTS_FILE, list, "talep"), (LOGS_KEY, LOGS_FILE, list, "IP kaydı"), (SETTINGS_KEY, SETTINGS_FILE, dict, "ayar")]:
-        if isinstance(payload.get(key), typ):
-            save_store(key, fpath, payload[key])
-            parts.append(f"{len(payload[key])} {label}")
+        if isinstance(payload.get(key), typ): save_store(key, fpath, payload[key]); parts.append(f"{len(payload[key])} {label}")
     if not parts: raise HTTPException(status_code=400, detail="Geçerli veri yok.")
     return {"message": "✅ Şifreli geri yüklendi: " + ", ".join(parts)}
 
 @app.post("/api/admin/maintenance")
 def admin_update_maintenance(req: MaintenanceUpdateRequest, user: dict = Depends(get_current_user)):
-    require_admin(user)
-    settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {})
-    days = max(1, min(365, int(req.days or 7)))
+    require_admin(user); settings = load_store(SETTINGS_KEY, SETTINGS_FILE, {}); days = max(1, min(365, int(req.days or 7)))
     settings["maintenance"] = {"enabled": req.enabled, "end_timestamp": int(time.time()) + days * 86400 if req.enabled else 0, "message": (req.message or DEFAULT_MAINTENANCE_MSG).strip()}
-    save_store(SETTINGS_KEY, SETTINGS_FILE, settings)
-    return {"message": "🛠️ Bakım açıldı." if req.enabled else "✅ Bakım kapatıldı.", "maintenance": get_maintenance_state()}
+    save_store(SETTINGS_KEY, SETTINGS_FILE, settings); return {"message": "🛠️ Bakım açıldı." if req.enabled else "✅ Bakım kapatıldı.", "maintenance": get_maintenance_state()}
 
 @app.post("/api/admin/toggle-plus")
 def admin_toggle_plus(req: AdminTogglePlusRequest, user: dict = Depends(get_current_user)):
-    require_admin(user)
-    t = req.email.strip().lower()
-    users = load_store(USERS_KEY, USERS_FILE, {})
+    require_admin(user); t = req.email.strip().lower(); users = load_store(USERS_KEY, USERS_FILE, {})
     if t not in users: raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
-    users[t]["is_plus"] = req.is_plus
-    save_store(USERS_KEY, USERS_FILE, users)
+    users[t]["is_plus"] = req.is_plus; save_store(USERS_KEY, USERS_FILE, users)
     reqs = load_store(REQUESTS_KEY, REQUESTS_FILE, [])
     for r in reqs:
         if r.get("email") == t: r["status"] = "approved" if req.is_plus else "revoked"
-    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs)
-    return {"message": f"{t} güncellendi."}
+    save_store(REQUESTS_KEY, REQUESTS_FILE, reqs); return {"message": f"{t} güncellendi."}
 
 @app.post("/api/admin/toggle-admin")
 def admin_toggle_admin(req: AdminToggleAdminRequest, user: dict = Depends(get_current_user)):
-    require_admin(user)
-    t = req.email.strip().lower()
-    users = load_store(USERS_KEY, USERS_FILE, {})
+    require_admin(user); t = req.email.strip().lower(); users = load_store(USERS_KEY, USERS_FILE, {})
     if t not in users: raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
-    if not req.is_admin and (t in ADMIN_EMAILS or t == user["email"].lower()):
-        raise HTTPException(status_code=400, detail="Bu yetki alınamaz.")
+    if not req.is_admin and (t in ADMIN_EMAILS or t == user["email"].lower()): raise HTTPException(status_code=400, detail="Bu yetki alınamaz.")
     users[t]["is_admin"] = req.is_admin
     if req.is_admin: users[t]["is_plus"] = True
-    save_store(USERS_KEY, USERS_FILE, users)
-    return {"message": f"{t} güncellendi."}
+    save_store(USERS_KEY, USERS_FILE, users); return {"message": f"{t} güncellendi."}
 
 @app.post("/api/admin/create-user")
 def admin_create_user(req: AdminCreateUserRequest, user: dict = Depends(get_current_user)):
-    require_admin(user)
-    email, name = req.email.strip().lower(), req.name.strip()
-    if not name or not is_valid_email(email) or len(req.password) < 6:
-        raise HTTPException(status_code=400, detail="Bilgileri kontrol edin.")
+    require_admin(user); email, name = req.email.strip().lower(), req.name.strip()
+    if not name or not is_valid_email(email) or len(req.password) < 6: raise HTTPException(status_code=400, detail="Bilgileri kontrol edin.")
     users = load_store(USERS_KEY, USERS_FILE, {})
     if email in users: raise HTTPException(status_code=400, detail="Zaten kayıtlı.")
-    pw_hash, salt = hash_password(req.password)
-    is_admin = req.is_admin or email in ADMIN_EMAILS
+    pw_hash, salt = hash_password(req.password); is_admin = req.is_admin or email in ADMIN_EMAILS
     users[email] = {"email": email, "name": name, "picture": "", "auth_provider": "email", "password_hash": pw_hash, "password_salt": salt, "is_admin": is_admin, "is_plus": req.is_plus or is_admin, "daily_date": date.today().isoformat(), "daily_used": 0, "created_at": datetime.now(TR_TZ).isoformat()}
-    save_store(USERS_KEY, USERS_FILE, users)
-    return {"message": f"{email} oluşturuldu."}
+    save_store(USERS_KEY, USERS_FILE, users); return {"message": f"{email} oluşturuldu."}
 
 @app.delete("/api/admin/users/{email}")
 def admin_delete_user(email: str, user: dict = Depends(get_current_user)):
-    require_admin(user)
-    t = email.strip().lower()
-    if t in ADMIN_EMAILS or t == user["email"].lower():
-        raise HTTPException(status_code=400, detail="Bu hesap silinemez.")
+    require_admin(user); t = email.strip().lower()
+    if t in ADMIN_EMAILS or t == user["email"].lower(): raise HTTPException(status_code=400, detail="Bu hesap silinemez.")
     users = load_store(USERS_KEY, USERS_FILE, {})
     if t not in users: raise HTTPException(status_code=404, detail="Bulunamadı.")
     del users[t]; save_store(USERS_KEY, USERS_FILE, users)
@@ -849,17 +643,13 @@ def admin_delete_user(email: str, user: dict = Depends(get_current_user)):
 
 # --- SOHBETLER & AI ---
 @app.get("/api/chats")
-def get_chats(user: dict = Depends(get_current_user)):
-    _, uc = get_user_chats(user["email"])
-    return {"chats": uc, "user": public_user_info(user)}
+def get_chats(user: dict = Depends(get_current_user)): _, uc = get_user_chats(user["email"]); return {"chats": uc, "user": public_user_info(user)}
 
 @app.post("/api/chats/new")
 def create_chat(user: dict = Depends(get_current_user)):
-    ad, uc = get_user_chats(user["email"])
-    i = 1
+    ad, uc = get_user_chats(user["email"]); i = 1
     while f"Sohbet {i}" in uc: i += 1
-    uc[f"Sohbet {i}"] = []
-    ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad)
+    uc[f"Sohbet {i}"] = []; ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad)
     return {"new_chat": f"Sohbet {i}", "chats": uc}
 
 @app.put("/api/chats/rename")
@@ -868,8 +658,7 @@ def rename_chat(req: RenameChatRequest, user: dict = Depends(get_current_user)):
     ad, uc = get_user_chats(user["email"])
     if not new_n or old_n not in uc: raise HTTPException(status_code=400, detail="Geçersiz ad.")
     if new_n != old_n and new_n in uc: raise HTTPException(status_code=400, detail="Bu isim zaten var.")
-    nd = {(new_n if k == old_n else k): v for k, v in uc.items()}
-    ad[user["email"]] = nd; save_store(CHATS_KEY, CHATS_FILE, ad)
+    nd = {(new_n if k == old_n else k): v for k, v in uc.items()}; ad[user["email"]] = nd; save_store(CHATS_KEY, CHATS_FILE, ad)
     return {"chats": nd, "active_chat": new_n}
 
 @app.delete("/api/chats/{chat_name}")
@@ -878,13 +667,11 @@ def delete_chat(chat_name: str, user: dict = Depends(get_current_user)):
     if chat_name not in uc: raise HTTPException(status_code=404, detail="Bulunamadı.")
     if len(uc) > 1: del uc[chat_name]
     else: uc[chat_name] = []
-    ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad)
-    return {"chats": uc, "active_chat": list(uc.keys())[0]}
+    ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad); return {"chats": uc, "active_chat": list(uc.keys())[0]}
 
 @app.get("/api/chats/{chat_name}/export")
 def export_chat(chat_name: str, user: dict = Depends(get_current_user)):
-    require_plus(user)
-    _, uc = get_user_chats(user["email"])
+    require_plus(user); _, uc = get_user_chats(user["email"])
     lines = [f"# {APP_NAME} — {chat_name}", f"Tarih: {datetime.now(TR_TZ).strftime('%d.%m.%Y %H:%M')}", ""]
     for m in uc.get(chat_name, []):
         lines += [f"### {user['name'] if m['role']=='user' else APP_NAME}", m["content"]]
@@ -911,29 +698,45 @@ async def speech_to_text(audio: UploadFile = File(...), user: dict = Depends(get
 async def chat_endpoint(request: Request, chat_name: str = Form(...), prompt: str = Form(...), persona: str = Form("Genel Asistan"), voice_reply: bool = Form(True), voice_name: str = Form("tr-TR-EmelNeural"), file: UploadFile | None = File(None), image: UploadFile | None = File(None), user: dict = Depends(get_current_user)):
     check_maintenance_for_user(user)
     info = public_user_info(user)
-    if not info["is_plus"] and info["daily_used"] >= FREE_DAILY_LIMIT:
-        raise HTTPException(status_code=429, detail=f"Günlük {FREE_DAILY_LIMIT} mesaj hakkınız doldu.")
+    if not info["is_plus"] and info["daily_used"] >= FREE_DAILY_LIMIT: raise HTTPException(status_code=429, detail=f"Günlük {FREE_DAILY_LIMIT} mesaj hakkınız doldu.")
     has_img = image is not None and bool(image.filename)
     if has_img: require_plus(user)
 
-    ad, uc = get_user_chats(user["email"])
-    uc.setdefault(chat_name, [])
-    is_first = len(uc[chat_name]) == 0
-    parts, fctx, wctx, wsrc = [], "", "", []
+    ad, uc = get_user_chats(user["email"]); uc.setdefault(chat_name, [])
+    is_first, cp = len(uc[chat_name]) == 0, prompt.strip()
+    parts, fctx, raw_file_txt, wctx, wsrc = [], "", "", "", []
 
     if file is not None and file.filename:
-        ft = (await file.read()).decode("utf-8", errors="replace")[:12000]
-        fctx = f"\n\n[Dosya: {file.filename}]\n```\n{ft}\n```"
+        raw_file_txt = (await file.read()).decode("utf-8", errors="replace")[:12000]
+        fctx = f"\n\n[Dosya: {file.filename}]\n```\n{raw_file_txt}\n```"
         parts.append(f"📎 {file.filename}")
+
+    display_prompt = f"{' | '.join(parts)} — {cp}" if parts else cp
+
+    # --- OTOMATİK METİN -> SES (MP3) ---
+    if not has_img and is_tts_request(cp):
+        require_plus(user)
+        target_text = extract_tts_text(cp, uc[chat_name], raw_file_txt)
+        if not target_text:
+            raise HTTPException(status_code=400, detail="Seslendirilecek metin bulunamadı. Metni yazıp 'bunu sese çevir' diyebilirsin.")
+        mp3_b64 = await text_to_speech_b64(target_text, voice_name, max_len=2500)
+        if not mp3_b64:
+            raise HTTPException(status_code=502, detail="Ses dosyası oluşturulamadı, lütfen tekrar deneyin.")
+        uc[chat_name].append({"role": "user", "content": display_prompt})
+        v_label = ALLOWED_VOICES.get(voice_name, voice_name)
+        meta_txt = f"🎧 MP3 Hazır | {v_label}"
+        uc[chat_name].append({"role": "assistant", "content": "🎧 Ses dosyanız hazır! Aşağıdan dinleyebilir veya MP3 olarak indirebilirsiniz.", "meta": meta_txt})
+        ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad)
+        upd = increment_daily_usage(user["email"]) or user
+        log_visitor(request, "Metin → MP3", user["email"], user["name"])
+        return {"tts_download": True, "audio_b64": mp3_b64, "reply": "🎧 Ses dosyanız hazır! Aşağıdan dinleyebilir veya MP3 olarak indirebilirsiniz.", "meta": meta_txt, "active_chat": chat_name, "chats": uc, "user": public_user_info(upd)}
 
     img_b64, img_mime = None, None
     if has_img:
         img_b64 = base64.b64encode(await image.read()).decode("utf-8")
         img_mime = image.content_type or "image/jpeg"
         parts.append(f"🖼️ {image.filename}")
-
-    cp = prompt.strip()
-    display_prompt = f"{' | '.join(parts)} — {cp}" if parts else cp
+        display_prompt = f"{' | '.join(parts)} — {cp}"
 
     if not has_img and should_auto_search(cp):
         q = cp[5:].strip() if cp.lower().startswith("/ara ") else cp
@@ -965,8 +768,7 @@ async def chat_endpoint(request: Request, chat_name: str = Form(...), prompt: st
         final_name = chat_name
         if is_first and re.match(r"^Sohbet \d+$", chat_name):
             auto = make_unique_chat_title(set(uc.keys()), cp)
-            uc = {(auto if k == chat_name else k): v for k, v in uc.items()}
-            final_name = auto
+            uc = {(auto if k == chat_name else k): v for k, v in uc.items()}; final_name = auto
 
         ad[user["email"]] = uc; save_store(CHATS_KEY, CHATS_FILE, ad)
         upd = increment_daily_usage(user["email"]) or user
@@ -974,21 +776,14 @@ async def chat_endpoint(request: Request, chat_name: str = Form(...), prompt: st
         audio = await text_to_speech_b64(reply, voice_name) if (voice_reply and info["is_plus"]) else None
         return {"reply": reply, "meta": meta, "sources": wsrc, "audio_b64": audio, "active_chat": final_name, "chats": uc, "user": public_user_info(upd)}
     except Exception as e:
-        uc[chat_name].pop()
-        raise HTTPException(status_code=500, detail=str(e))
+        uc[chat_name].pop(); raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/run-python")
 def run_python(req: CodeRequest, user: dict = Depends(get_current_user)):
-    check_maintenance_for_user(user)
-    old, out = sys.stdout, io.StringIO()
-    sys.stdout = out
-    try:
-        exec(req.code, {})
-        return {"success": True, "output": out.getvalue()}
-    except Exception as err:
-        return {"success": False, "error": f"{type(err).__name__}: {err}"}
-    finally:
-        sys.stdout = old
+    check_maintenance_for_user(user); old, out = sys.stdout, io.StringIO(); sys.stdout = out
+    try: exec(req.code, {}); return {"success": True, "output": out.getvalue()}
+    except Exception as err: return {"success": False, "error": f"{type(err).__name__}: {err}"}
+    finally: sys.stdout = old
 
 @app.post("/api/debug-python")
 def debug_python(req: DebugRequest, user: dict = Depends(get_current_user)):
